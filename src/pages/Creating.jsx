@@ -33,7 +33,7 @@ function yearOf(v) {
 }
 
 /**
- * One work as a plate: the cover cropped to 4:3 on bare paper inside a
+ * One work as a plate: the cover shown whole, mounted in a 3:2 frame inside a
  * neutral keyline, then "software · 2026" and the title. A work with no
  * cover gets a title page instead of an empty box: an inset rule, the kind
  * top left, the title centred, the year bottom right.

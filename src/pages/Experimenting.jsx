@@ -143,9 +143,9 @@ function yearOf(record) {
 
 /**
  * One experiment as a plate, the way the portfolio draws a work: its picture
- * cut to 4:3, then "prototype · 2026" and the title. With no picture, or one
- * that won't load, a title page stands in. A status other than open, and a
- * draft (only the owner sees those), join the kind line.
+ * whole in a 3:2 mount, then "prototype · 2026" and the title. With no
+ * picture, or one that won't load, a title page stands in. A status other
+ * than open, and a draft (only the owner sees those), join the kind line.
  */
 function ExperimentPlate({ record }) {
   const v = record.value;

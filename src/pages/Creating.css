@@ -43,27 +43,35 @@
   }
 }
 
-/* Every cover is cut to 4:3, so a row's covers stay level however long the
-   titles under them run. The work page shows the image whole. */
+/* Every cover is shown whole, mounted: a 3:2 frame on the page's deeper tint
+   with a margin inside it, so a wide share card and a tall photograph both
+   fit, and a row's covers stay level however long the titles under them run.
+   (Covers were cut to 4:3, which took the sides off every share card.) */
 .creating-plate-cover,
 .creating-plate-title-page {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--page);
+  aspect-ratio: 3 / 2;
   outline: 1px solid var(--plate-keyline);
   outline-offset: -1px;
   transition: outline-color 200ms ease;
+}
+
+.creating-plate-cover {
+  padding: 7%;
+  object-fit: contain;
+  background: var(--surface-deep);
 }
 
 /* A title page for a work with no cover: a rule inset 12px, the kind top
    left, the title centred, the year bottom right, on the paper. */
 .creating-plate-title-page {
   position: relative;
+  background: var(--page);
   display: grid;
   grid-template-rows: auto 1fr auto;
   padding: 22px;
+  overflow: hidden;
   box-shadow: inset 0 0 0 12px var(--page), inset 0 0 0 13px var(--rule);
 }
 
@@ -94,6 +102,31 @@
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+}
+
+/* A narrow plate (two across on a phone) has a frame about 115px tall, which
+   the title page above outgrew, leaving its row uneven. There it draws in the
+   margin and the rule, sets the title a size down and stops it at two lines.
+   The caption underneath still carries the title whole. */
+.creating-plate {
+  container-type: inline-size;
+}
+
+@container (max-width: 17rem) {
+  .creating-plate-title-page {
+    padding: 12px;
+    box-shadow: inset 0 0 0 6px var(--page), inset 0 0 0 7px var(--rule);
+  }
+
+  .creating-plate-tp-kind,
+  .creating-plate-tp-year {
+    line-height: var(--leading-solid);
+  }
+
+  .creating-plate-tp-title {
+    font-size: var(--text-base);
+    -webkit-line-clamp: 2;
+  }
 }
 
 .creating-plate-caption {
