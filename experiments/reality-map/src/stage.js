@@ -1,5 +1,5 @@
 // The drawing: a 2D canvas, a camera that turns about the vertical, and the
-// pointer. Not React; Nesting.jsx mounts this on a canvas and listens.
+// pointer. Not React; RealityMap.jsx mounts this on a canvas and listens.
 //
 // It is drawn with strokes, back to front, because the diagram is a line
 // drawing. A few hundred circles and struts need no 3D engine, start at once
@@ -101,9 +101,9 @@ export function createStage({ canvas, take = 'lattice', onSelect } = {}) {
       ),
       raw: { page, ink },
       family: style.fontFamily,
-      top: parseFloat(style.getPropertyValue('--nest-top')) || 0,
-      bottom: parseFloat(style.getPropertyValue('--nest-bottom')) || 0,
-      balls: ['--nest-ball-1', '--nest-ball-2', '--nest-ball-3'].map(
+      top: parseFloat(style.getPropertyValue('--map-top')) || 0,
+      bottom: parseFloat(style.getPropertyValue('--map-bottom')) || 0,
+      balls: ['--map-ball-1', '--map-ball-2', '--map-ball-3'].map(
         (name) => style.getPropertyValue(name).trim() || 'gray',
       ),
     };
@@ -543,7 +543,7 @@ export function createStage({ canvas, take = 'lattice', onSelect } = {}) {
       const level = levelAt(at.y);
       if (level >= 0) select(level);
     } else if (drag.mode === 'travel') {
-      view.travelTo = clamp(drag.travel0 - dy / 70, 0, levels.length - 1);
+      view.travelTo = clamp(drag.travel0 + dy / 70, 0, levels.length - 1);
       const now = Math.round(view.travelTo);
       if (now !== selected) {
         selected = now;

@@ -5,7 +5,7 @@
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import Nesting from '../src/index.js';
+import RealityMap from '../src/index.js';
 
 // ?view=zoom opens on the zoom. While more than one way of drawing the
 // diagram is being tried, ?take= picks one. In development ?react= stands in
@@ -14,7 +14,7 @@ const params = new URLSearchParams(window.location.search);
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <Nesting
+    <RealityMap
       fill
       view={params.get('view') || undefined}
       take={params.get('take') || undefined}

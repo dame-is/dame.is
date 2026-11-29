@@ -1,5 +1,5 @@
 {
-  "name": "@dame-is/nesting",
+  "name": "@dame-is/reality-map",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,7 +12,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "excerpts": "node scripts/wikipedia.mjs"
   },
   "peerDependencies": {
     "react": "^18.3.1",

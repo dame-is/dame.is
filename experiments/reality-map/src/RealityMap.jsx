@@ -1,4 +1,4 @@
-// <Nesting />: the whole experiment as one React component.
+// <RealityMap />: the whole experiment as one React component.
 //
 // There are two views of the same twenty-eight levels, and a switch between
 // them. The diagram is the source drawing in three dimensions (stage.js).
@@ -6,7 +6,8 @@
 // to the question marks, with a drawing of each level on the way (zoom.js).
 // Neither is React. This mounts whichever is showing on one canvas, lays
 // the few controls over it, and keeps a list of the levels in the document
-// for anyone not looking at the canvas.
+// for anyone not looking at the canvas. The name of the level in hand, at
+// the foot, opens a sheet saying what that level is (Info.jsx).
 //
 //   fill       take the whole window, as the site and the standalone build
 //              do, instead of sitting in a page at the stylesheet's height
@@ -19,16 +20,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createStage, TAKES } from './stage.js';
 import { createZoom } from './zoom.js';
+import Info from './Info.jsx';
 import { LEVELS } from './levels.js';
 import { TITLE } from './meta.js';
-import './nesting.css';
+import './reality-map.css';
 
 const VIEWS = [
   ['diagram', 'Diagram'],
   ['zoom', 'Zoom'],
 ];
 
-export default function Nesting({
+export default function RealityMap({
   fill = false,
   onExit = null,
   exitLabel,
@@ -45,6 +47,8 @@ export default function Nesting({
   const carried = useRef(-1);
   carried.current = selected;
   const [moved, setMoved] = useState(false);
+  // Which level the info sheet is open on, or -1 for shut.
+  const [about, setAbout] = useState(-1);
   const [failed, setFailed] = useState(false);
   const known = TAKES[take] ? take : 'lattice';
   const zooming = view === 'zoom';
@@ -82,7 +86,9 @@ export default function Nesting({
 
   const onKeyDown = useCallback(
     (event) => {
-      if (event.target.closest('a, button')) return;
+      // The sheet has the keyboard while it is open. A focused button or
+      // link doesn't use these keys, so they still work from one.
+      if (event.target.closest('dialog')) return;
       const stage = stageRef.current;
       if (!stage) return;
       const keys = {
@@ -106,35 +112,39 @@ export default function Nesting({
 
   return (
     <div
-      className={`nesting nesting--${zooming ? 'zoom' : known}${
-        fill ? ' nesting--fill' : ''
-      }${reactHref ? ' nesting--react' : ''}${className ? ` ${className}` : ''}`}
+      className={`reality-map reality-map--${zooming ? 'zoom' : known}${
+        fill ? ' reality-map--fill' : ''
+      }${reactHref ? ' reality-map--react' : ''}${className ? ` ${className}` : ''}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label={TITLE}
       role="group"
     >
-      <canvas ref={canvasRef} className="nesting-canvas" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className="reality-map-canvas"
+        aria-hidden="true"
+      />
 
       {/* What the canvas shows, for a reader who can't see it. */}
-      <ol className="nesting-list">
+      <ol className="reality-map-list">
         {LEVELS.map((l, i) => (
           <li key={`${i}-${l.name}`}>{l.name}</li>
         ))}
       </ol>
 
-      <div className="nesting-top">
+      <div className="reality-map-top">
         {onExit && (
-          <button type="button" className="nesting-link" onClick={onExit}>
+          <button type="button" className="reality-map-link" onClick={onExit}>
             <span aria-hidden="true">←</span> Back to {exitLabel || 'the site'}
           </button>
         )}
-        <div className="nesting-views" role="group" aria-label="View">
+        <div className="reality-map-views" role="group" aria-label="View">
           {VIEWS.map(([key, label]) => (
             <button
               key={key}
               type="button"
-              className="nesting-link nesting-view"
+              className="reality-map-link reality-map-view"
               aria-pressed={view === key}
               onClick={() => setView(key)}
             >
@@ -143,39 +153,46 @@ export default function Nesting({
           ))}
         </div>
         {reactHref && (
-          <a className="nesting-link nesting-react" href={reactHref}>
+          <a className="reality-map-link reality-map-react" href={reactHref}>
             Say what you make of it
           </a>
         )}
       </div>
 
-      <div className="nesting-foot">
+      <div className="reality-map-foot">
         <button
           type="button"
-          className="nesting-step"
+          className="reality-map-step"
           onClick={() => step(-1)}
           disabled={selected === 0}
           aria-label={zooming ? 'Zoom out a level' : 'The level above'}
         >
           <span aria-hidden="true">↑</span>
         </button>
-        <p className="nesting-readout" aria-live="polite">
+        <p className="reality-map-readout" aria-live="polite">
           {level ? (
-            <span className="nesting-name">{level.name}</span>
+            <button
+              type="button"
+              className="reality-map-name"
+              aria-haspopup="dialog"
+              onClick={() => setAbout(selected)}
+            >
+              {level.name}
+            </button>
           ) : (
-            <span className="nesting-hint">
+            <span className="reality-map-hint">
               Drag to turn it. Pick a level by its name.
             </span>
           )}
           {zooming && !moved && (
-            <span className="nesting-hint nesting-tip">
+            <span className="reality-map-hint reality-map-tip">
               Pinch, scroll or drag up and down to zoom.
             </span>
           )}
         </p>
         <button
           type="button"
-          className="nesting-step"
+          className="reality-map-step"
           onClick={() => step(1)}
           disabled={selected === LEVELS.length - 1}
           aria-label={zooming ? 'Zoom in a level' : 'The level below'}
@@ -184,8 +201,10 @@ export default function Nesting({
         </button>
       </div>
 
+      <Info level={about} onClose={() => setAbout(-1)} />
+
       {failed && (
-        <p className="nesting-failed">
+        <p className="reality-map-failed">
           This is drawn on a canvas, and this browser wouldn’t give it one.
         </p>
       )}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERIC_WORKBENCH_PATH,
   CULTURING_PATH,
-  NESTING_PATH,
+  REALITY_MAP_PATH,
   SUNFARMING_PATH,
   EXPERIMENT_PAGE_PATHS,
   IMMERSIVE_EXPERIMENT_PATHS,
@@ -325,16 +325,16 @@ describe('an experiment that is a page of this site', () => {
     // And the third (experiments/atmospheric-workbench).
     expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench');
     expect(isExperimentPagePath('/experimenting/atmospheric-workbench')).toBe(true);
-    // And the fourth (experiments/nesting).
-    expect(NESTING_PATH).toBe('/experimenting/nesting');
-    expect(isExperimentPagePath('/experimenting/nesting')).toBe(true);
+    // And the fourth (experiments/reality-map).
+    expect(REALITY_MAP_PATH).toBe('/experimenting/reality-map');
+    expect(isExperimentPagePath('/experimenting/reality-map')).toBe(true);
   });
 
   it('takes the whole window, all but the one that predates that', () => {
     expect(isImmersiveExperimentPath('/experimenting/sunfarming')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/culturing')).toBe(true);
-    expect(isImmersiveExperimentPath('/experimenting/nesting')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/reality-map')).toBe(true);
     // The bench, a record's page and the atmospheric workbench all keep the
     // site round them.
     expect(isImmersiveExperimentPath('/experimenting')).toBe(false);
