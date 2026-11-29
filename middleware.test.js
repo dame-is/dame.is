@@ -619,7 +619,7 @@ describe('one block of a curating gallery', () => {
   const snapshots = { 'curating-weird-dog-photos-only': { gallery, blocks: [block] } };
 
   it('gives a block its own title and card, and keeps it out of an index', async () => {
-    worldFetch({ snapshots });
+    worldFetch({ snapshots, records: { 'is.dame.arena.mirror.block/21877625': { kind: 'image' } } });
     const { res, body } = await html('/curating/weird-dog-photos-only/21877625');
     expect(res.status).toBe(200);
     expect(body).toContain('<title>Dougie Wallace — dame.is</title>');
@@ -629,6 +629,8 @@ describe('one block of a curating gallery', () => {
     );
     expect(metaContent(body, 'property', 'og:image:alt')).toBe('Dougie Wallace, from weird dog photos only');
     expect(body).toContain('<link rel="canonical" href="https://dame.is/curating/weird-dog-photos-only/21877625" />');
+    // Its record is the block's copy in the are.na mirror.
+    expect(body).toContain(`at://${ME_DID}/is.dame.arena.mirror.block/21877625`);
     // Shareable, not indexed: the gallery is the page to be found.
     expect(body).toContain('<meta name="robots" content="noindex" />');
     expect(res.headers.get('x-robots-tag')).toBe('noindex');

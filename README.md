@@ -185,7 +185,14 @@ The page reads the gallery the same way the gallery page does
 ([`useCuratingGallery`](src/hooks/useCuratingGallery.js)) and finds the block
 in it, so a block that has left the channel has no page. The address names the
 gallery as well as the block because are.na connects one block into any number
-of channels.
+of channels. The picture comes first, with the title under it as its caption.
+
+The page's record is the block's copy in the are.na mirror,
+`is.dame.arena.mirror.block/{block id}`, named in its `<head>` (and the card's
+margin) once the mirror has it. The mirror runs daily, so a block added since
+names no record until then. The owner's edit pencil on a block page opens the
+gallery's record instead, since the next mirror run would overwrite an edit to
+the block's.
 
 At the edge, `blockMeta` in [`og/records.js`](og/records.js) looks the block up
 in the build's `curating-{gallery}.json`, and a block connected since the build

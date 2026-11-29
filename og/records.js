@@ -24,6 +24,7 @@
 import {
   ME_DID,
   APPVIEW,
+  ARENA_MIRROR_BLOCK_NSID,
   COLLECTIONS,
   EXPERIMENT_NSID,
   GUESTBOOK_NSID,
@@ -478,9 +479,10 @@ export async function galleryBlock(slug, id, origin) {
 }
 
 /**
- * Meta for one block's page. Same shape `recordMeta` returns, with `atUri`
- * null: the page is a view of a block in a gallery, and neither is a record of
- * the page's own.
+ * Meta for one block's page. Same shape `recordMeta` returns. Its record is
+ * the block's copy in the are.na mirror (`is.dame.arena.mirror.block`, keyed by
+ * the are.na id), read alongside the gallery; the mirror runs daily, so a
+ * block added since has none yet, and `atUri` is null until it does.
  */
 export async function blockMeta(pathname, origin) {
   const segs = (pathname || '').split('/').filter(Boolean);
@@ -493,7 +495,10 @@ export async function blockMeta(pathname, origin) {
   }
   const id = segs[2];
   if (!isBlockId(id)) return null;
-  const found = await galleryBlock(slug, id, origin);
+  const [found, mirrored] = await Promise.all([
+    galleryBlock(slug, id, origin),
+    withTimeout(liveByRkey(id, [ARENA_MIRROR_BLOCK_NSID]), PDS_TIMEOUT_MS),
+  ]);
   if (!found) return null;
   const { title, description, alt } = blockCopy(found.block, found.gallery);
   return {
@@ -501,9 +506,9 @@ export async function blockMeta(pathname, origin) {
     description,
     textOnly: false,
     section: 'curating',
-    atUri: null,
-    cid: null,
-    nsid: COLLECTIONS.arenaChannel,
+    atUri: mirrored?.uri || null,
+    cid: mirrored?.cid || null,
+    nsid: ARENA_MIRROR_BLOCK_NSID,
     publication: null,
     // When it was added to the board, which is the block's date here.
     date: found.block.connectedAt || null,

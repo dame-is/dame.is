@@ -268,11 +268,12 @@
   }
 }
 
-/* One block on a page of its own (CuratingBlock.jsx). The picture whole, as
-   in the lightbox: never cropped, never wider than its own pixels or the
-   type area, and never taller than most of a screen. */
+/* One block on a page of its own (CuratingBlock.jsx). The picture first and
+   whole, as in the lightbox: never cropped, never wider than its own pixels
+   or the type area, and never taller than most of a screen. The title under
+   it is its caption. */
 .curating-plate {
-  margin: var(--space-5) 0 0;
+  margin: 0;
 }
 
 .curating-plate-image {

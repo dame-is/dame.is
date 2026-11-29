@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import PageShell from '../components/PageShell.jsx';
 import { CreatingWorkSkeleton } from '../components/Skeleton.jsx';
 import { useCuratingGallery } from '../hooks/useCuratingGallery.js';
+import { resolvePds, getRecord, toAtUri } from '../lib/atproto.js';
 import {
   arenaText,
   blockCopy,
@@ -11,22 +13,53 @@ import {
   reverseImageSearchUrl,
 } from '../lib/arena.js';
 import { videoEmbedSrc } from '../lib/videoEmbed.js';
+import { ME_DID, COLLECTIONS, ARENA_MIRROR_BLOCK_NSID } from '../config.js';
 import './Curating.css';
+
+/**
+ * The block's record in the are.na mirror on the PDS, `{ uri, cid }`, once
+ * there is one. The mirror runs daily, so a block added since has none yet,
+ * and the page names no record rather than one that isn't there.
+ */
+function useMirroredBlock(id) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    setFound(null);
+    if (!id) return undefined;
+    resolvePds(ME_DID)
+      .then((pds) => getRecord(pds, { repo: ME_DID, collection: ARENA_MIRROR_BLOCK_NSID, rkey: String(id) }))
+      .then((rec) => {
+        if (!cancelled && rec?.uri) setFound({ uri: rec.uri, cid: rec.cid || null });
+      })
+      .catch(() => {
+        /* not mirrored yet, or the PDS didn't answer: no record named */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+  return found;
+}
 
 /**
  * One block of a curating gallery, on a page of its own: the picture whole
  * (or the video, or the words), what it is and where it came from, and the
  * way back to the gallery it is one of.
  *
- * A block is not one of this site's records; it is the gallery's, read from
- * the same snapshot and live are.na pull the gallery page reads, so a block
- * that has left the channel has no page here. That is also why the address
- * names the gallery as well as the block: are.na connects one block into any
- * number of channels, and only one of them is being looked at.
+ * The block is read out of the gallery, from the same snapshot and live
+ * are.na pull the gallery page reads, so a block that has left the channel
+ * has no page here. That is also why the address names the gallery as well as
+ * the block: are.na connects one block into any number of channels, and only
+ * one of them is being looked at. The page's record is the block's copy in
+ * the are.na mirror on the PDS, when it has one.
+ *
+ * The picture comes first and the title under it, as a plate is captioned.
  */
 export default function CuratingBlock() {
   const { slug, block: blockId } = useParams();
   const { items, status } = useCuratingGallery(slug);
+  const mirrored = useMirroredBlock(blockId);
 
   if (status === 'loading') {
     return (
@@ -114,14 +147,18 @@ export default function CuratingBlock() {
 
   return (
     <PageShell
+      above={<figure className="curating-plate">{plate}</figure>}
       // The block's own name when it has one; an unnamed picture is the
       // gallery's, and is headed by it.
       title={blockName(block) || galleryTitle}
       headTitle={`${title} — dame.is`}
       facts={blockCredit(block, size) || undefined}
+      atUri={mirrored?.uri}
+      cid={mirrored?.cid || undefined}
+      // The owner's pencil opens the gallery's record (to pin this block, say):
+      // the mirrored one is rewritten by every mirror run.
+      editAtUri={toAtUri({ did: ME_DID, collection: COLLECTIONS.arenaChannel, rkey: slug })}
     >
-      <figure className="curating-plate">{plate}</figure>
-
       {(block.sourceUrl || block.type !== 'text') && (
         <p className="curating-plate-links">
           {block.sourceUrl && (

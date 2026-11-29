@@ -64,7 +64,7 @@ import { arenaText, blockName, channelAge } from '../src/lib/arena.js';
 import { formatDateFull } from '../src/lib/time.js';
 import { artLookupFor, upscaleArtwork } from '../src/lib/musicIds.js';
 import { playArtistLine, playTrackName, playedAtOf } from '../src/lib/teal.js';
-import { MOTHING_OBSERVATION_NSID } from '../src/config.js';
+import { ARENA_MIRROR_BLOCK_NSID, MOTHING_OBSERVATION_NSID } from '../src/config.js';
 import { createRequire } from 'node:module';
 
 // The first eleven pieces were measured before records carried their own event
@@ -719,7 +719,11 @@ export default async function handler(req, res) {
     } else if (book) {
       pathname = '/welcoming';
       nsid = pageMeta(pathname).nsid;
-    } else if (block || channel) {
+    } else if (block) {
+      // The lexicon the block's record is kept in, as its page's head names it.
+      pathname = '/curating';
+      nsid = ARENA_MIRROR_BLOCK_NSID;
+    } else if (channel) {
       pathname = '/curating';
       nsid = pageMeta(pathname).nsid;
     } else if (boardKey) {

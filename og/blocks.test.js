@@ -5,7 +5,7 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { blockMeta, galleryBlock } from './records.js';
-import { ME_DID, COLLECTIONS } from '../src/config.js';
+import { ME_DID, COLLECTIONS, ARENA_MIRROR_BLOCK_NSID } from '../src/config.js';
 
 const ORIGIN = 'https://dame.is';
 const PDS = 'https://pds.example';
@@ -38,8 +38,9 @@ const arenaImage = (id, title = 'Dougie Wallace') => ({
   connection: { position: 1, connected_at: '2026-11-28T10:00:00Z' },
 });
 
-/** The build's gallery snapshot, the PDS, and are.na through our proxy. */
-function stubFetch({ snapshot = null, record = null, channel = null, newest = null } = {}) {
+/** The build's gallery snapshot, the PDS (the gallery's record, and the
+ *  mirror's copies of the blocks in `mirrored`), and are.na through our proxy. */
+function stubFetch({ snapshot = null, record = null, channel = null, newest = null, mirrored = [] } = {}) {
   const calls = [];
   vi.stubGlobal(
     'fetch',
@@ -50,7 +51,18 @@ function stubFetch({ snapshot = null, record = null, channel = null, newest = nu
       if (url.startsWith('https://plc.directory/')) {
         return json({ service: [{ id: '#atproto_pds', serviceEndpoint: PDS }] });
       }
-      if (url.startsWith(`${PDS}/xrpc/com.atproto.repo.getRecord`)) return record ? json(record) : missing(400);
+      if (url.startsWith(`${PDS}/xrpc/com.atproto.repo.getRecord`)) {
+        const q = new URL(url).searchParams;
+        if (q.get('collection') === COLLECTIONS.arenaChannel) return record ? json(record) : missing(400);
+        if (q.get('collection') === ARENA_MIRROR_BLOCK_NSID && mirrored.includes(q.get('rkey'))) {
+          return json({
+            uri: `at://${ME_DID}/${ARENA_MIRROR_BLOCK_NSID}/${q.get('rkey')}`,
+            cid: 'bafyreimirrored',
+            value: { $type: ARENA_MIRROR_BLOCK_NSID, kind: 'image' },
+          });
+        }
+        return missing(400);
+      }
       if (url.startsWith(`${ORIGIN}/api/arena`)) {
         const body = url.includes(encodeURIComponent('/contents')) ? newest : channel;
         return body ? json(body) : missing(429);
@@ -141,6 +153,21 @@ describe('blockMeta', () => {
     expect(meta.date).toBe('2024-11-02T12:54:51Z');
     expect(meta.canonicalPath).toBe(`/curating/${SLUG}/22934342`);
     expect(meta.ogQuery).toBe(`gallery=${SLUG}&block=22934342`);
+  });
+
+  it('names the block’s copy in the are.na mirror as the page’s record', async () => {
+    stubFetch({ snapshot: { gallery: GALLERY, blocks: [held(22934342)] }, mirrored: ['22934342'] });
+    const meta = await blockMeta(`/curating/${SLUG}/22934342`, ORIGIN);
+    expect(meta.atUri).toBe(`at://${ME_DID}/${ARENA_MIRROR_BLOCK_NSID}/22934342`);
+    expect(meta.cid).toBe('bafyreimirrored');
+    expect(meta.nsid).toBe(ARENA_MIRROR_BLOCK_NSID);
+  });
+
+  it('names no record for a block the mirror hasn’t reached, and still resolves it', async () => {
+    stubFetch({ snapshot: { gallery: GALLERY, blocks: [held(22934342)] } });
+    const meta = await blockMeta(`/curating/${SLUG}/22934342`, ORIGIN);
+    expect(meta.title).toBe('weird dog photos only');
+    expect(meta.atUri).toBeNull();
   });
 
   it('titles a named block after itself, and a text block after its words', async () => {
