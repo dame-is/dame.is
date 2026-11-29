@@ -128,10 +128,13 @@ the demo (a 307 at the edge, a redirect in the app).
 The experiment itself is a package of its own under
 [`experiments/`](../experiments/), which the site imports and nothing more;
 [`experiments/README.md`](../experiments/README.md) is that arrangement. What
-the site has to be told about a new one's address is this, and the tests
+the site has to be told about a new one's address is this. The tests
 "is a page to the router, the crumbs and the edge" and "ships a share image"
 in [`src/lib/experiments.test.js`](../src/lib/experiments.test.js) fail until
-the first four are done and the image is there:
+the first four are done and the image is there, and
+[`src/admin/builtInExperiments.test.js`](../src/admin/builtInExperiments.test.js)
+fails while a folder in `experiments/` isn't in `BUILT_IN_EXPERIMENTS` or
+its meta isn't read:
 
 | where                                          | what                                                   |
 | ---------------------------------------------- | ------------------------------------------------------ |
@@ -141,6 +144,7 @@ the first four are done and the image is there:
 | `og/pages.js`                                  | its title and description, for the head and card       |
 | `og/llms.js`, `scripts/prefetch.mjs`           | the path, for `llms.txt` and the sitemap               |
 | `experiments/{name}/og.jpg`, its `package.json` | the share image, and `"./og.jpg"` in its `exports`     |
+| `src/admin/builtInExperiments.js`              | its `meta`, so the admin can fill in its record        |
 
 `immersive: true` is the default for a new one; `false` is the atmospheric
 workbench, which sits in a page of the site.

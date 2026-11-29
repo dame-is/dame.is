@@ -248,7 +248,9 @@ same way the guestbook is, and snapshotted at build time into
 
 To post one, sign in and use **Content → Experimenting → New** in the admin
 (`/admin?c=is.dame.experiment&mode=new`); the owner also gets a "Post an
-experiment" button on the page itself. `status` says where it stands: `open`
+experiment" button on the page itself. An experiment built into the site
+that has no record yet is listed at the top of that admin list, and **Add to
+the bench** opens its record already filled in from its package. `status` says where it stands: `open`
 takes reactions, `pursuing` and `shelved` close them and say how it came out.
 A `draft` is the owner's alone. The page's own title and intro are its
 `is.dame.page/experimenting` record, like every page's.

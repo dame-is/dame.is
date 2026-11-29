@@ -111,12 +111,15 @@ directly. The root's `npm test` and `npm run lint` cover the experiments too.
    [`lexicons/EXPERIMENTING.md`](../lexicons/EXPERIMENTING.md#experiments-built-into-the-site);
    a test in `src/lib/experiments.test.js` fails until every part of it is
    done.
-5. **Put it on the bench.** Post an `is.dame.experiment` record whose `url` is
-   the demo's full address (`https://dame.is/experimenting/<name>/demo`).
-   That record is what lists it at `/experimenting`, gives it a page at
-   `/experimenting/<name>` (or whatever slug it is given) and collects its
-   reactions. Leave its picture on "the demo's share image" and the page and
-   the bench show `og.jpg`.
+5. **Put it on the bench.** It needs an `is.dame.experiment` record whose
+   `url` is the demo's full address
+   (`https://dame.is/experimenting/<name>/demo`). That record is what lists
+   it at `/experimenting`, gives it a page at `/experimenting/<name>` (or
+   whatever slug it is given) and collects its reactions. Once the change is
+   deployed, **Content → Experimenting** in the admin lists every built-in
+   experiment that has no record yet, and **Add to the bench** opens a record
+   filled in from its package (title, slug, description from `PITCH`, link,
+   and the demo's share image as its picture) to check and create.
 
 ## Taking one out
 

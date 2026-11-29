@@ -13,6 +13,8 @@ import {
   experimentFacts,
   experimentForPage,
   BUILT_IN_EXPERIMENTS,
+  builtInRecordDraft,
+  builtInsWithoutRecords,
   cleanSlug,
   demoImagePath,
   experimentLink,
@@ -443,6 +445,41 @@ describe('an experiment that is a page of this site', () => {
     expect(isRecordRoute('/experimenting/culturing')).toBe(true);
     // The address it had before it was an experiment is gone.
     expect(matchRoute('/culturing')).toBeNull();
+  });
+
+  it('knows which have no record yet, counting drafts as records', () => {
+    const names = (records) => builtInsWithoutRecords(records).map((e) => e.name);
+    expect(names([])).toEqual(BUILT_IN_EXPERIMENTS.map((e) => e.name));
+    expect(names(null)).toEqual(BUILT_IN_EXPERIMENTS.map((e) => e.name));
+    const records = [
+      experiment('3aaa', { title: 'C', url: 'https://dame.is/experimenting/culturing/demo' }),
+      // The address from before /demo still names the demo.
+      experiment('3bbb', { title: 'S', url: 'https://dame.is/experimenting/sunfarming' }),
+      // A draft has taken it too: adding another would make two.
+      experiment('3ccc', { title: 'R', draft: true, url: 'https://dame.is/experimenting/reality-map/demo' }),
+      experiment('3ddd', { title: 'Elsewhere', url: 'https://example.com/' }),
+    ];
+    expect(names(records)).toEqual(['atmospheric-workbench']);
+  });
+
+  it('fills in a record for one from what its package says', () => {
+    expect(
+      builtInRecordDraft('reality-map', { title: 'Reality map', pitch: 'What is inside what.' }),
+    ).toEqual({
+      title: 'Reality map',
+      slug: 'reality-map',
+      pitch: 'What is inside what.',
+      kind: 'prototype',
+      url: 'https://dame.is/experimenting/reality-map/demo',
+      imageFrom: 'demo',
+      status: 'open',
+    });
+    // The record it makes is found again by the demo, and answers at its name.
+    const made = experiment('3new', builtInRecordDraft('reality-map', { title: 'Reality map' }));
+    expect(experimentForPage([made], REALITY_MAP_PATH)?.uri).toBe(made.uri);
+    expect(experimentSlug(made)).toBe('reality-map');
+    expect(builtInsWithoutRecords([made]).map((e) => e.name)).not.toContain('reality-map');
+    expect(builtInRecordDraft('not-one', { title: 'X' })).toBeNull();
   });
 
   it('finds the record whose "Try it" leads to it, whatever host it was written with', () => {

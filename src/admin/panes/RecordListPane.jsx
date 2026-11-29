@@ -68,6 +68,8 @@ import { COLLECTIONS } from '../../config.js';
 import { lexiconFor } from '../../lib/lexicons.js';
 import { visibilityModelFor } from '../../lib/recordVisibility.js';
 import { isSwapConflict } from '../../lib/recordWrites.js';
+import { builtInsWithoutRecords } from '../../lib/experiments.js';
+import { builtInTitle } from '../builtInExperiments.js';
 import { latestInstant, rowLabel, stampAutoTimestamps } from '../recordFields.js';
 import { rowHrefFor } from '../surfaces.js';
 import { useAdminShell } from '../useAdminShell.jsx';
@@ -874,6 +876,19 @@ export default function RecordListPane({ surface, agent, did }) {
   const canCreate = !!collection && !isLegacy;
   const openNew = useCallback(() => go(patchFromHref(newHref)), [go, newHref]);
 
+  // Experiments built into the site that no record points at yet, so are on
+  // no bench. Each is offered as a record already filled in from its package
+  // (RecordDetail reads `for=<name>`). Only once every page is in: a record on
+  // a page not yet loaded would otherwise be offered again.
+  const missingBuiltIns = useMemo(
+    () =>
+      collection === COLLECTIONS.experiment && done && !loading && !error
+        ? builtInsWithoutRecords(records)
+        : [],
+    [collection, done, loading, error, records],
+  );
+  const builtInHref = (name) => `${newHref}&for=${encodeURIComponent(name)}`;
+
   // The surface keys in the URL are already correct — `rowHrefFor` preserves
   // them — so selecting a record only sets `r` and clears any `mode=new`. The
   // rkey is recorded first: below 62rem this pane is about to unmount, and it is
@@ -1413,6 +1428,35 @@ export default function RecordListPane({ surface, agent, did }) {
       </div>
 
       {error && <p className="admin-error">{error}</p>}
+
+      {missingBuiltIns.length > 0 && (
+        <div className="wb-list-builtins">
+          <p className="wb-list-builtins-line">
+            {missingBuiltIns.length === 1
+              ? 'In the repo with no record yet, so not on the bench:'
+              : `${missingBuiltIns.length} in the repo with no record yet, so not on the bench:`}
+          </p>
+          <ul className="wb-list-builtins-rows">
+            {missingBuiltIns.map(({ name }) => (
+              <li key={name}>
+                <span className="wb-list-builtins-title">{builtInTitle(name)}</span>
+                <Button
+                  as={Link}
+                  to={builtInHref(name)}
+                  size="sm"
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                    event.preventDefault();
+                    go(patchFromHref(builtInHref(name)));
+                  }}
+                >
+                  Add to the bench
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {firstLoad ? (
         <AdminRecordListSkeleton rows={8} variant="workbench" />
