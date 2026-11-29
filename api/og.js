@@ -773,8 +773,6 @@ export default async function handler(req, res) {
       letter,
       guestbook: book,
       block,
-      // Which block layout, while three are compared. Temporary.
-      layout: q.layout === 'b' || q.layout === 'c' ? q.layout : 'a',
       channel,
       marks,
       // The same categorical scale the charts derive for this hour, so a card

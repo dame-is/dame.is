@@ -194,9 +194,10 @@ the gallery holds resolves; anything else is a 404. The address carries an
 are.na id, and are.na will hand over any public block, so without that check
 any block at all could be carded under one of the galleries.
 
-Open Graph: `/api/og?gallery={gallery}&block={id}` draws the block itself (the
-picture, or a text block's words). Three layouts are in for comparison behind a
-temporary `&layout=a|b|c`, and one will stay.
+Open Graph: `/api/og?gallery={gallery}&block={id}` draws the block itself:
+the picture whole, as the lightbox shows it, as large as the card allows, with
+the gallery in the breadcrumb and the block's name at the foot. A text block's
+card is its words.
 
 Block pages are marked `noindex` and left out of the sitemap. There are
 thousands, most of them other people's pictures, and the gallery is the page

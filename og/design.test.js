@@ -285,32 +285,49 @@ describe('the curating board card', () => {
 });
 
 describe('the curating block card', () => {
-  const blockCard = (block, layout) =>
-    ogElement({ block, layout, pathname: '/curating', nsid: 'is.dame.arena.channel', folio: '12,259', theme: THEMES.light });
-  const portrait = { src: SRC, aspect: 1937 / 2560 };
+  const blockCard = (block) =>
+    ogElement({ block, pathname: '/curating', nsid: 'is.dame.arena.channel', folio: '12,259', theme: THEMES.light });
   const base = { type: 'image', name: '', gallery: 'weird dog photos only', connected: 'November 2, 2024' };
 
-  it('draws the picture whole in every layout but the bleed', () => {
-    for (const layout of ['a', 'b']) {
-      const [plate] = plates(blockCard({ ...base, image: portrait }, layout));
-      expect(plate.width / plate.height, layout).toBeCloseTo(1937 / 2560, 2);
-      expect(plate.left + plate.width, layout).toBeLessThanOrEqual(1110);
+  it('draws the picture whole, centred, between the top band and the foot, guide to guide at most', () => {
+    const shapes = [1937 / 2560, 1235 / 927, 4, 1 / 4];
+    for (const aspect of shapes) {
+      const [plate] = plates(blockCard({ ...base, image: { src: SRC, aspect } }));
+      expect(plate.width / plate.height, String(aspect)).toBeCloseTo(aspect, 1);
+      expect(plate.left).toBeGreaterThanOrEqual(90);
+      expect(plate.left + plate.width).toBeLessThanOrEqual(1110);
+      // Centred to the pixel; an odd width can't split evenly.
+      expect(Math.abs(plate.left + plate.width / 2 - 600)).toBeLessThanOrEqual(1);
+      expect(plate.top).toBe(105);
+      expect(plate.top + plate.height).toBeLessThanOrEqual(525);
     }
   });
 
-  it('heads an unnamed picture with its board, and a named one with its name and board', () => {
-    // The headline wraps, so its lines are read together.
-    expect(texts(blockCard({ ...base, image: portrait }, 'a')).join(' ')).toContain('weird dog photos only');
-    const named = texts(blockCard({ ...base, name: 'Dougie Wallace', image: portrait }, 'a'));
+  it('names the board in the breadcrumb, and the block at the foot when it has a name', () => {
+    const unnamed = texts(blockCard({ ...base, image: { src: SRC, aspect: 1 } }));
+    expect(unnamed).toContain('weird dog photos only');
+    expect(unnamed).toContain('day 12,259');
+    const named = texts(blockCard({ ...base, name: 'Dougie Wallace', image: { src: SRC, aspect: 1 } }));
     expect(named).toContain('Dougie Wallace');
     expect(named).toContain('weird dog photos only');
   });
 
-  it('keeps the words when the picture didn’t come, whichever layout was asked for', () => {
-    for (const layout of ['a', 'b', 'c']) {
-      const words = texts(blockCard({ ...base, name: 'Dougie Wallace', image: null }, layout));
-      expect(words, layout).toContain('Dougie Wallace');
-    }
+  it('cuts a long board name in the breadcrumb', () => {
+    const gallery = 'there are ‘we didn’t start the fires’ by billy joel everywhere for those with eyes to see';
+    const words = texts(blockCard({ ...base, gallery, image: { src: SRC, aspect: 1 } }));
+    const leaf = words.find((w) => w.startsWith('there are'));
+    expect(leaf).not.toBe(gallery);
+    expect(leaf.endsWith('…')).toBe(true);
+  });
+
+  it('sets the name in place of a picture that didn’t load, rather than an empty frame', () => {
+    const named = blockCard({ ...base, name: 'Dougie Wallace', image: null });
+    expect(plates(named)).toHaveLength(0);
+    expect(texts(named)).toContain('Dougie Wallace');
+    expect(texts(named)).toContain('weird dog photos only');
+    // Unnamed, the board is the words, and isn't credited a second time.
+    const unnamed = texts(blockCard({ ...base, image: null }));
+    expect(unnamed.filter((w) => w === 'weird dog photos only')).toHaveLength(1);
   });
 
   it('sets a text block’s words bare, credited with its board', () => {
