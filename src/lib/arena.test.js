@@ -15,6 +15,12 @@ import {
   normalizeBlock,
   arenaChannelSlug,
   DEFAULT_BLOCK_ORDER,
+  isBlockId,
+  blockPath,
+  findBlock,
+  blockName,
+  blockCredit,
+  blockCopy,
 } from './arena.js';
 import { videoEmbedSrc } from './videoEmbed.js';
 
@@ -275,5 +281,61 @@ describe('videoEmbedSrc', () => {
     expect(videoEmbedSrc('https://soundcloud.com/someone/track')).toBeNull();
     expect(videoEmbedSrc('not a url')).toBeNull();
     expect(videoEmbedSrc(null)).toBeNull();
+  });
+});
+
+describe('one block on a page of its own', () => {
+  it('takes only an are.na id as a block address', () => {
+    expect(isBlockId('22934342')).toBe(true);
+    expect(isBlockId(22934342)).toBe(true);
+    for (const v of ['', '0', '007', 'abc', '12a', '1'.repeat(13), null, undefined]) {
+      expect(isBlockId(v), String(v)).toBe(false);
+    }
+  });
+
+  it('addresses a block under its gallery, and finds it by id', () => {
+    expect(blockPath('weird-dog-photos-only', 22934342)).toBe('/curating/weird-dog-photos-only/22934342');
+    const blocks = [{ id: 1 }, { id: 22934342 }];
+    expect(findBlock(blocks, '22934342')).toBe(blocks[1]);
+    expect(findBlock(blocks, '5')).toBeNull();
+    expect(findBlock(null, '1')).toBeNull();
+  });
+
+  it('names a block after itself, never after its file', () => {
+    expect(blockName({ type: 'image', title: 'Dougie Wallace' })).toBe('Dougie Wallace');
+    expect(blockName({ type: 'image', title: '35614-scaled.jpg' })).toBe('');
+    // Saved off an address, query and all.
+    expect(blockName({ type: 'image', title: '450840422_1491_n.jpg?stp=dst-jpg_e35' })).toBe('');
+    expect(blockName({ type: 'link', title: 'x', sourceTitle: 'Polysemy - Wikipedia' })).toBe('Polysemy - Wikipedia');
+    expect(blockName({ type: 'embed', sourceUrl: 'https://www.youtube.com/watch?v=abc' })).toBe('youtube.com');
+    expect(blockName({ type: 'text', text: 'misanthrope' })).toBe('');
+  });
+
+  it('credits are.na, the day it was added and its size, leaving out what it doesn’t know', () => {
+    expect(blockCredit({ connectedAt: '2024-11-02T12:54:51Z', width: 1937, height: 2560 })).toBe(
+      'are.na · connected November 2, 2024 · 1937×2560',
+    );
+    expect(blockCredit({ connectedAt: null })).toBe('are.na');
+    // A video's player, not its poster.
+    expect(blockCredit({ width: 480, height: 360 }, { width: 640, height: 360 })).toBe('are.na · 640×360');
+  });
+
+  it('words a block’s page and card', () => {
+    const gallery = { title: 'weird dog photos only', blockCount: 223 };
+    expect(blockCopy({ type: 'image', title: 'a.jpg', alt: 'a.jpg' }, gallery)).toEqual({
+      title: 'weird dog photos only',
+      description: 'One of 223 blocks in weird dog photos only.',
+      alt: 'A picture from weird dog photos only',
+    });
+    expect(blockCopy({ type: 'image', title: 'Dougie Wallace', alt: 'two dogs fighting in the surf' }, gallery)).toEqual({
+      title: 'Dougie Wallace',
+      description: 'One of 223 blocks in weird dog photos only.',
+      alt: 'two dogs fighting in the surf, from weird dog photos only',
+    });
+    const long = 'a '.repeat(80) + 'end';
+    const text = blockCopy({ type: 'text', text: long }, { title: 'words', blockCount: 1 });
+    expect(text.title.length).toBeLessThanOrEqual(91);
+    expect(text.title.endsWith('…')).toBe(true);
+    expect(text.description).toBe('A block in words.');
   });
 });

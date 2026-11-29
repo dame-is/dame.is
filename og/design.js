@@ -591,16 +591,17 @@ const QUOTE_TIERS = [
 ];
 
 /** The passage in quotation marks, broken into lines at the largest tier it
- *  fits, and cut with the closing mark kept if it fits none. */
-export function quoteLines(text, width) {
-  const words = `“${text}”`;
+ *  fits, and cut with the closing mark kept if it fits none. `marks: false`
+ *  sets the words bare (a curated text block, which may be anybody's). */
+export function quoteLines(text, width, { marks = true } = {}) {
+  const words = marks ? `“${text}”` : String(text);
   for (const tier of QUOTE_TIERS) {
     const lines = wrapMeasured(words, tier.size, width);
     if (lines.length <= tier.rows) return { ...tier, lines };
   }
   const last = QUOTE_TIERS[QUOTE_TIERS.length - 1];
   const lines = wrapMeasured(words, last.size, width).slice(0, last.rows);
-  lines[last.rows - 1] = `${lines[last.rows - 1].replace(/\s+\S*$/, '')}…”`;
+  lines[last.rows - 1] = `${lines[last.rows - 1].replace(/\s+\S*$/, '')}…${marks ? '”' : ''}`;
   return { ...last, lines };
 }
 
@@ -1614,6 +1615,97 @@ function channelCard(t, { channel, avatarUri, nsid, folio }) {
   ], {});
 }
 
+// ── RECORD: one block of a curating board ───────────────────────────────────
+// A block is shared for what it shows, so its card is the picture, whole, the
+// way the lightbox shows it: as large as the page allows between the top
+// rule's band and the foot, centred. The breadcrumb names the board, and the
+// block's own name takes the foot. A text block is its words.
+
+/** The largest box of this shape that fits inside maxW × maxH. */
+function fitBox(aspect, maxW, maxH) {
+  const a = aspect > 0 ? aspect : 1;
+  let w = maxW;
+  let hh = w / a;
+  if (hh > maxH) {
+    hh = maxH;
+    w = hh * a;
+  }
+  return { width: Math.round(w), height: Math.round(hh) };
+}
+
+/** Words as large as their length allows, credited with the board they are
+ *  in, in the quote card's frame. Not in quotation marks: a board's words are
+ *  often its own. A text block's card, and a picture's when it didn't load. */
+function blockWordsCard(t, { words, credit, avatarUri, nsid, folio }) {
+  const CX = 320, bcBy = P - LE;
+  const colW = W - PAD - CX;
+  const top = 3 * P - 8;
+  const { size, pitch, lines } = quoteLines(words || '', colW, { marks: false });
+  const lastBy = top + (lines.length - 1) * pitch;
+  const creditBy = Math.min(7 * P - 8, lastBy + P);
+  const RULE = 34;
+  return shell(t, [
+    at('day', { size: 23, by: 3 * P - LE, left: PAD, color: t.inkFaint, ls: '0.12em' }),
+    at(folio, { size: 44, by: 4 * P - 10, left: PAD, color: t.inkSoft }),
+    avatarMark(t, avatarUri, { textBaseline: bcBy, left: CX }),
+    rowAt(recordCrumb(t, 'curating'), { size: 28, by: bcBy, left: avatarUri ? CX + 46 + 18 : CX }),
+    ...lines.map((l, i) =>
+      at(l, { size, by: top + i * pitch, left: CX, weight: 400, color: t.ink, ls: size > 40 ? '-0.01em' : undefined }),
+    ),
+    credit
+      ? rowAt(
+          [
+            h('div', { style: { width: RULE, height: 2, background: t.accent } }),
+            h('div', { style: { color: t.inkSoft, fontStyle: 'italic', fontWeight: 400 } },
+              fitLine(credit, 28, colW - RULE - 14)),
+          ],
+          { size: 28, by: creditBy, left: CX, gap: 14, align: 'center' },
+        )
+      : null,
+    at(nsid, { size: 22, by: 8 * P - LE, left: CX, color: t.inkMuted }),
+  ], {
+    verticals: [PAD, { x: CX, strong: true }, W - PAD],
+    halfBands: pitch === HP ? [{ from: 3 * P + HP, to: lastBy + 8 }] : [],
+  });
+}
+
+function blockPictureCard(t, { block, avatarUri, nsid, folio }) {
+  const bcBy = P - LE;
+  const top = P + HP;
+  const box = fitBox(block.image.aspect, W - 2 * PAD, 7 * P + HP - top);
+  const crumbLeft = avatarUri ? PAD + 46 + 18 : PAD;
+  // The crumb's leaf is set at 600, a little wider than the 400 it's measured at.
+  const leaf = block.gallery ? fitMeasured(block.gallery, 30, W - PAD - crumbLeft - 240) : '';
+  const nsidW = textWidth(nsid, 22) + 40;
+  return shell(t, [
+    avatarMark(t, avatarUri, { textBaseline: bcBy, left: PAD }),
+    rowAt(recordCrumb(t, 'curating', leaf), { size: 28, by: bcBy, left: crumbLeft }),
+    imagePlate(t, block.image.src, { left: (W - box.width) / 2, top, width: box.width, height: box.height }),
+    at(block.name ? fitMeasured(block.name, 24, W - 2 * PAD - nsidW) : `day ${folio}`, {
+      size: block.name ? 24 : 22,
+      by: 8 * P - LE,
+      left: PAD,
+      italic: Boolean(block.name),
+      weight: 400,
+      color: block.name ? t.inkSoft : t.inkFaint,
+    }),
+    at(nsid, { size: 22, by: 8 * P - LE, right: PAD, color: t.inkMuted }),
+  ], {});
+}
+
+function blockCard(t, { block, avatarUri, nsid, folio }) {
+  const args = { avatarUri, nsid, folio };
+  if (block.type === 'text') return blockWordsCard(t, { ...args, words: block.text, credit: block.gallery });
+  if (block.image) return blockPictureCard(t, { ...args, block });
+  // A picture that didn't load: its name, or its board's, in place of an
+  // empty frame.
+  return blockWordsCard(t, {
+    ...args,
+    words: block.name || block.gallery,
+    credit: block.name ? block.gallery : '',
+  });
+}
+
 // ── HOME: H4 (index of surfaces, cascade-fade, tighter half-pitch rows) ─────
 function homeCardH4(t, { avatarUri, folio, homeIndex, nsid }) {
   const bcBy = P - LE, top0 = 2 * P + HP, sz = 32;
@@ -1684,6 +1776,9 @@ function homeCardH1(t, { avatarUri, folio, nsid, hero }) {
  * @param {object}  [o.letter]   render the newsletter page's card: {title, subject}
  * @param {object}  [o.guestbook] render the guestbook's card:
  *                               {count, signers:[{name, place}]}
+ * @param {object}  [o.block]    render one block of a board:
+ *                               {type, name, text, gallery, connected,
+ *                               image:{src, aspect}|null}
  * @param {object}  [o.channel]  render a curating board's card:
  *                               {title, blockCount, age,
  *                               blocks:[{type:'image',src}|{type:'text',text}]}
@@ -1734,6 +1829,10 @@ export function ogElement(o = {}) {
   // The newsletter's page draws the email it sends, under its own title.
   if (o.letter) {
     return letterCard(t, { letter: o.letter, avatarUri, nsid: o.nsid || '', folio });
+  }
+  // One block of a board draws itself.
+  if (o.block) {
+    return blockCard(t, { block: o.block, avatarUri, nsid: o.nsid || '', folio });
   }
   // A curating board draws its blocks.
   if (o.channel) {

@@ -81,6 +81,7 @@ const RatioedParticipants = page(
 );
 const Curating = page(() => import('./pages/Curating.jsx'));
 const CuratingChannel = page(() => import('./pages/CuratingChannel.jsx'));
+const CuratingBlock = page(() => import('./pages/CuratingBlock.jsx'));
 const Resume = page(() => import('./pages/Resume.jsx'));
 const Sharing = page(() => import('./pages/Sharing.jsx'));
 const Mothing = page(() => import('./pages/Mothing.jsx'));
@@ -445,6 +446,11 @@ export default function App() {
                   <Route path="/creating/:slug/:piece" element={<RatioedPiece />} />
                   <Route path="/curating" element={<Curating />} />
                   <Route path="/curating/:slug" element={<CuratingChannel />} />
+                  {/* One block of a gallery, to link to on its own: the
+                      lightbox's "page" link. Keyed by the gallery as well as
+                      the block, since are.na connects a block into any number
+                      of channels and only one of them is being looked at. */}
+                  <Route path="/curating/:slug/:block" element={<CuratingBlock />} />
                   <Route path="/available" element={<Resume />} />
                   <Route path="/available/:slug" element={<Resume />} />
                   {/* Legacy résumé URL → canonical /available. */}
