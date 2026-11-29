@@ -1,5 +1,5 @@
 // The view that zooms: one track from the multiverse down to the question
-// marks, with the camera riding it. Not React; Nesting.jsx mounts this on
+// marks, with the camera riding it. Not React; RealityMap.jsx mounts this on
 // the canvas in place of the diagram (stage.js) and listens the same way.
 //
 // Each level is a line drawing of one thing (scenes.js). Seen from outside
@@ -81,8 +81,8 @@ export function createZoom({ canvas, level = -1, onSelect } = {}) {
     const style = getComputedStyle(canvas);
     const page = parseColor(style.backgroundColor);
     const ink = parseColor(style.color);
-    const top = parseFloat(style.getPropertyValue('--nest-top')) || 0;
-    const bottom = parseFloat(style.getPropertyValue('--nest-bottom')) || 0;
+    const top = parseFloat(style.getPropertyValue('--map-top')) || 0;
+    const bottom = parseFloat(style.getPropertyValue('--map-bottom')) || 0;
     colors = {
       page: mix(page, ink, 0),
       ink: mix(page, ink, 1),
@@ -619,8 +619,9 @@ export function createZoom({ canvas, level = -1, onSelect } = {}) {
     if (drag.mode === 'rail') {
       select(railLevel(p.y));
     } else if (drag.mode === 'travel') {
-      // Pushing up goes in, pulling down comes out.
-      travel(drag.from - dy / 90);
+      // Dragging down goes down a level and dragging up goes up one: the
+      // same way as the two arrows, and as the marks on the rail.
+      travel(drag.from + dy / 90);
     } else {
       view.yaw = drag.yaw0 + dx * 0.009;
       const dt = Math.max(1, event.timeStamp - drag.t) / 1000;
@@ -652,9 +653,11 @@ export function createZoom({ canvas, level = -1, onSelect } = {}) {
   let wheelRest = 0;
   function onWheel(event) {
     event.preventDefault();
-    // Rolling away goes in, as on a map. A trackpad's pinch arrives here
-    // too, as a wheel with ctrl held.
-    travel(view.travelTo - event.deltaY / (event.ctrlKey ? 60 : 260));
+    // Scrolling down goes down a level, the same way as a drag. A
+    // trackpad's pinch arrives here too, as a wheel with ctrl held, and
+    // that one is a zoom: spreading the fingers goes in.
+    const by = event.ctrlKey ? -event.deltaY / 60 : event.deltaY / 260;
+    travel(view.travelTo + by);
     clearTimeout(wheelRest);
     wheelRest = setTimeout(() => travel(Math.round(view.travelTo)), 260);
   }

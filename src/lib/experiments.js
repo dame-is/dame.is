@@ -82,7 +82,7 @@ export const BUILT_IN_EXPERIMENTS = Object.freeze(
     { name: 'culturing', immersive: true },
     { name: 'sunfarming', immersive: true },
     { name: 'atmospheric-workbench', immersive: false },
-    { name: 'nesting', immersive: true },
+    { name: 'reality-map', immersive: true },
   ].map((e) => Object.freeze(e)),
 );
 
@@ -99,7 +99,7 @@ export function demoImagePath(name) {
 export const CULTURING_PATH = demoPath('culturing');
 export const SUNFARMING_PATH = demoPath('sunfarming');
 export const ATMOSPHERIC_WORKBENCH_PATH = demoPath('atmospheric-workbench');
-export const NESTING_PATH = demoPath('nesting');
+export const REALITY_MAP_PATH = demoPath('reality-map');
 
 /** Every built-in demo's address. */
 export const EXPERIMENT_PAGE_PATHS = Object.freeze(BUILT_IN_EXPERIMENTS.map((e) => demoPath(e.name)));

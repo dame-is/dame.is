@@ -20,7 +20,7 @@ for the agents that build them.
 | [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing/demo`             |
 | [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming/demo`            |
 | [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench/demo` |
-| [`nesting/`](nesting/)                             | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/nesting/demo`               |
+| [`reality-map/`](reality-map/)                     | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/reality-map/demo`           |
 
 Each experiment also has a page about it at `/experimenting/{slug}`, which is
 its `is.dame.experiment` record: the description, a picture, the button to the
@@ -62,7 +62,7 @@ Two rules keep a folder portable:
   own `package.json` lists. It brings its own styles and reads none of the
   site's tokens or fonts, so it looks the same embedded as it does alone.
 
-Sunfarming and Nesting keep both. Culturing keeps the first and bends the second, on
+Sunfarming and Reality map keep both. Culturing keeps the first and bends the second, on
 purpose: it was built as a page of the site and is dressed in the site's kit.
 What it borrows goes through exactly two files (`src/host.js` for four
 components, `standalone/host.css` for the base stylesheets), so the list of
@@ -76,7 +76,7 @@ own, as Sunfarming does.
 From the repo root:
 
 ```
-npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, nesting :5183)
+npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, reality-map :5183)
 npm test -w @dame-is/sunfarming         # its own tests
 npm run build -w @dame-is/sunfarming    # standalone build, into its dist/
 npm run dev                              # the site, with every experiment embedded
@@ -98,7 +98,7 @@ directly. The root's `npm test` and `npm run lint` cover the experiments too.
 3. **Give it a page on the site.** A file in `src/pages/` and a lazy route
    for it at `/experimenting/<name>/demo` in `src/App.jsx`. An experiment takes the whole window: render it
    alone, hand it a way back out and the address of its reactions, the way
-   [`src/pages/Nesting.jsx`](../src/pages/Nesting.jsx) and
+   [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) and
    [`src/pages/Culturing.jsx`](../src/pages/Culturing.jsx) do, and add its
    name to `BUILT_IN_EXPERIMENTS` (with `immersive: true`) so the site stands
    its own interface down there. The other kind, a page of the site with the experiment on it

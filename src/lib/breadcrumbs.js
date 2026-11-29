@@ -55,7 +55,7 @@ export const DECLARED_ROUTES = [
   '/experimenting/culturing/demo',
   '/experimenting/sunfarming/demo',
   '/experimenting/atmospheric-workbench/demo',
-  '/experimenting/nesting/demo',
+  '/experimenting/reality-map/demo',
   '/experimenting/:slug',
   '/participants',
   '/colophon',

@@ -812,9 +812,9 @@ describe('pages with no record behind them', () => {
 
   it('sends the demo’s old address on to the demo until an experiment takes it', async () => {
     worldFetch({ snapshots: { experimenting: { experiments: [] } } });
-    const res = await get('/experimenting/nesting?view=zoom', { accept: HTML_ACCEPT });
+    const res = await get('/experimenting/reality-map?view=zoom', { accept: HTML_ACCEPT });
     expect(res.status).toBe(307);
-    expect(new URL(res.headers.get('location')).pathname).toBe('/experimenting/nesting/demo');
+    expect(new URL(res.headers.get('location')).pathname).toBe('/experimenting/reality-map/demo');
     expect(new URL(res.headers.get('location')).search).toBe('?view=zoom');
     // Once a record points at the demo, the address is that experiment's page.
     worldFetch({
@@ -825,8 +825,8 @@ describe('pages with no record behind them', () => {
               uri: `at://${ME_DID}/is.dame.experiment/3nest`,
               cid: 'c',
               value: {
-                title: 'Nesting',
-                url: 'https://dame.is/experimenting/nesting/demo',
+                title: 'Reality map',
+                url: 'https://dame.is/experimenting/reality-map/demo',
                 createdAt: '2026-11-29T00:00:00.000Z',
               },
             },
@@ -834,9 +834,9 @@ describe('pages with no record behind them', () => {
         },
       },
     });
-    const page = await html('/experimenting/nesting');
+    const page = await html('/experimenting/reality-map');
     expect(page.res.status).toBe(200);
-    expect(page.body).toContain('<title>Nesting — dame.is</title>');
+    expect(page.body).toContain('<title>Reality map — dame.is</title>');
   });
 
   it('draws the guestbook as its signers, with the page’s plain card behind it', async () => {

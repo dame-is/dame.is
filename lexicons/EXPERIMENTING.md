@@ -86,8 +86,8 @@ simulated petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
 ([`experiments/sunfarming/`](../experiments/sunfarming/)),
 `atmospheric-workbench`, a sky on a bench
 ([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)),
-and `nesting`, a diagram of what is inside what that can be turned around
-([`experiments/nesting/`](../experiments/nesting/)). They are listed in
+and `reality-map`, a diagram of what is inside what that can be turned
+around ([`experiments/reality-map/`](../experiments/reality-map/)). They are listed in
 `BUILT_IN_EXPERIMENTS` in [`src/lib/experiments.js`](../src/lib/experiments.js).
 
 Until 2026-11-29 the demos sat at `/experimenting/{name}`. That is the
@@ -118,7 +118,7 @@ the demo (a 307 at the edge, a redirect in the app).
   owner's tools) and the site's single-key shortcuts stand down. The
   experiment is handed a way back out instead, and the address of its
   reactions once there is a record.
-  [`src/pages/Nesting.jsx`](../src/pages/Nesting.jsx) is the plainest of
+  [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) is the plainest of
   these. Sunfarming's way out goes to its record's page, so that leaving the
   game lands on its reactions.
 - The atmospheric workbench is the exception, from before that was the rule.

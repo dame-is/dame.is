@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERIC_WORKBENCH_PATH,
   CULTURING_PATH,
-  NESTING_PATH,
+  REALITY_MAP_PATH,
   SUNFARMING_PATH,
   EXPERIMENT_PAGE_PATHS,
   IMMERSIVE_EXPERIMENT_PATHS,
@@ -80,8 +80,10 @@ describe('addresses', () => {
     ).toBe('culturing');
     // A link written before the demos moved under /demo names the same demo.
     expect(
-      experimentSlug(experiment('3abc', { title: 'T', url: 'https://dame.is/experimenting/nesting' })),
-    ).toBe('nesting');
+      experimentSlug(
+        experiment('3abc', { title: 'T', url: 'https://dame.is/experimenting/reality-map' }),
+      ),
+    ).toBe('reality-map');
     expect(experimentSlug(experiment('3abc', { title: 'T', url: 'https://example.com/' }))).toBe(
       '3abc',
     );
@@ -222,12 +224,15 @@ describe('reading an experiment', () => {
 
   it('takes the picture from where the record says, or the upload, or the demo', () => {
     const image = { _url: 'https://pds/blob' };
-    const builtIn = 'https://dame.is/experimenting/nesting/demo';
+    const builtIn = 'https://dame.is/experimenting/reality-map/demo';
     const elsewhere = 'https://example.com/try';
     // A built-in demo's share image is a file of this site.
-    expect(experimentPicture({ url: builtIn })).toEqual({ url: demoImagePath('nesting'), alt: '' });
+    expect(experimentPicture({ url: builtIn })).toEqual({
+      url: demoImagePath('reality-map'),
+      alt: '',
+    });
     expect(experimentPicture({ imageFrom: 'demo', url: builtIn, image })?.url).toBe(
-      '/data/experiments/nesting.jpg',
+      '/data/experiments/reality-map.jpg',
     );
     // Anyone else's has to be read off their page.
     expect(experimentPicture({ url: elsewhere })).toEqual({ url: null, alt: '', lookup: elsewhere });
@@ -386,12 +391,12 @@ describe('an experiment that is a page of this site', () => {
     expect(isExperimentPagePath(null)).toBe(false);
     expect(SUNFARMING_PATH).toBe('/experimenting/sunfarming/demo');
     expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench/demo');
-    expect(NESTING_PATH).toBe('/experimenting/nesting/demo');
+    expect(REALITY_MAP_PATH).toBe('/experimenting/reality-map/demo');
     expect(EXPERIMENT_PAGE_PATHS).toEqual([
       CULTURING_PATH,
       SUNFARMING_PATH,
       ATMOSPHERIC_WORKBENCH_PATH,
-      NESTING_PATH,
+      REALITY_MAP_PATH,
     ]);
   });
 
@@ -407,11 +412,11 @@ describe('an experiment that is a page of this site', () => {
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/demo')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/demo/')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/culturing/demo')).toBe(true);
-    expect(isImmersiveExperimentPath('/experimenting/nesting/demo')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/reality-map/demo')).toBe(true);
     // The bench, an experiment's own page and the atmospheric workbench all
     // keep the site round them.
     expect(isImmersiveExperimentPath('/experimenting')).toBe(false);
-    expect(isImmersiveExperimentPath('/experimenting/nesting')).toBe(false);
+    expect(isImmersiveExperimentPath('/experimenting/reality-map')).toBe(false);
     expect(isImmersiveExperimentPath('/experimenting/atmospheric-workbench/demo')).toBe(false);
     expect(isImmersiveExperimentPath('/experimenting/3mz4bbmjphc2l')).toBe(false);
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/more')).toBe(false);

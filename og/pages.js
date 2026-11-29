@@ -103,10 +103,10 @@ export const PAGES = {
     desc: 'A sky on a bench: shape a cloud on a turntable, put ice crystals in the air and see which halos they make of the sun, and send light through a prism, a crystal and a raindrop. Every halo is traced a ray at a time.',
     nsid: 'is.dame.experiment',
   },
-  // The fourth (experiments/nesting): a diagram of scales, in three dimensions.
-  '/experimenting/nesting/demo': {
+  // The fourth (experiments/reality-map): a diagram of scales, in three dimensions.
+  '/experimenting/reality-map/demo': {
     label: 'experimenting',
-    title: 'Nesting — dame.is experimenting',
+    title: 'Reality map — dame.is experimenting',
     desc: 'A diagram of what is inside what, from the multiverse down to strings and three question marks. Turn the diagram around, or zoom through every level of it, from a foam of universes down into a person, a cell and an atom.',
     nsid: 'is.dame.experiment',
   },

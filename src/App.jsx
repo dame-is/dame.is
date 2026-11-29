@@ -116,7 +116,7 @@ const AtmosphericWorkbench = lazy(
 );
 // Lazy like the rest of the experiments, though this one is light: a diagram
 // drawn on a 2D canvas.
-const Nesting = lazy(recoverable(() => import('./pages/Nesting.jsx')));
+const RealityMap = lazy(recoverable(() => import('./pages/RealityMap.jsx')));
 // Lazy: the quick-edit sheet and the edit-mode bar are the owner's alone. See
 // OwnerTools.
 const EditSheet = lazy(() => import('./components/EditSheet.jsx'));
@@ -490,8 +490,8 @@ export default function App() {
                     element={<AtmosphericWorkbench />}
                   />
                   {/* A diagram of what is inside what, turned into something
-                      that turns (experiments/nesting). The whole window. */}
-                  <Route path="/experimenting/nesting/demo" element={<Nesting />} />
+                      that turns (experiments/reality-map). The whole window. */}
+                  <Route path="/experimenting/reality-map/demo" element={<RealityMap />} />
                   <Route path="/experimenting/:slug" element={<Experiment />} />
                   {/* The roster is Ratioed's, and lives under Ratioed. This is
                       the short address for it, the way /guestbook above is the

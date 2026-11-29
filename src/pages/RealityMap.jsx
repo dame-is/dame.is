@@ -1,4 +1,4 @@
-// /experimenting/nesting/demo: a diagram of what is inside what, in three
+// /experimenting/reality-map/demo: a diagram of what is inside what, in three
 // dimensions.
 //
 // The diagram is three triangles of circles, each row named: Multiverse at
@@ -8,7 +8,7 @@
 // through every level, each one a drawing of the thing it names.
 //
 // Nothing of it is in this file, or anywhere under src/. It is a package of
-// its own in experiments/nesting, and the site reaches it only through the
+// its own in experiments/reality-map, and the site reaches it only through the
 // package's front door. See experiments/README.md.
 //
 // Like every experiment unless there is a reason otherwise, it has the whole
@@ -19,17 +19,17 @@
 
 import { useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import Nesting, { TITLE } from '@dame-is/nesting';
+import RealityMap, { TITLE } from '@dame-is/reality-map';
 import AtUriHead from '../components/AtUriHead.jsx';
 import { useExperimentForPage } from '../hooks/useExperimentForPage.js';
 import {
   EXPERIMENTING_PATH,
-  NESTING_PATH,
+  REALITY_MAP_PATH,
   experimentPath,
 } from '../lib/experiments.js';
 
-export default function NestingPage() {
-  const record = useExperimentForPage(NESTING_PATH);
+export default function RealityMapPage() {
+  const record = useExperimentForPage(REALITY_MAP_PATH);
   const navigate = useNavigate();
   const exit = useCallback(() => navigate(EXPERIMENTING_PATH), [navigate]);
   const react = record
@@ -42,7 +42,7 @@ export default function NestingPage() {
   return (
     <>
       <AtUriHead title={`${TITLE} — dame.is experimenting`} />
-      <Nesting
+      <RealityMap
         fill
         onExit={exit}
         exitLabel="dame.is"

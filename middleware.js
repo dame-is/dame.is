@@ -520,7 +520,7 @@ export default async function middleware(request) {
         }
       } else if (sectionSeg === 'experimenting' && builtInAtPath(path)) {
         // The address a built-in demo had before demos moved under /demo
-        // (/experimenting/nesting), and no experiment has taken it as its
+        // (/experimenting/culturing), and no experiment has taken it as its
         // slug yet: a link to it was a link to the demo, so it still is.
         // Temporary, since posting the experiment gives the address a page.
         return Response.redirect(`${url.origin}${demoPath(builtInAtPath(path).name)}${url.search}`, 307);
