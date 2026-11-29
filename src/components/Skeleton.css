@@ -160,11 +160,11 @@
 }
 
 /* Variant: /creating's plates (CreatingPlatesSkeleton). The grid, caption and
-   its two lines are the page's own classes; only the cover is drawn here, cut
-   to the plates' 4:3. */
+   its two lines are the page's own classes; only the cover is drawn here, at
+   the plates' 3:2 frame. */
 .skeleton-plate-cover {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 3 / 2;
 }
 
 /* Two plates to a phone's row leave a title about sixteen characters a line,
