@@ -237,9 +237,9 @@ og:image read off its page through `/api/unfurl` when the bench or the page
 is opened.
 
 On the experiment's page are the description, the picture, a button to the
-demo, the write-up, and then the ask and three answers, **More of this**,
-**Curious** and **Not for me**, as buttons that carry their own counts, so the
-tally and the way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
+demo, the write-up, and then the ask and two answers, **More of this** and
+**Not for me**, an upvote and a downvote, as buttons that carry their own
+counts, so the tally and the way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
 record on the reactor's own PDS, signed with any atproto account, with an
 optional note; one per person per experiment, and theirs to change or take
 back. They are read from backlinks (Constellation → Slingshot → AppView), the

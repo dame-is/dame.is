@@ -29,7 +29,8 @@ function nameOf(person, did) {
 }
 
 /**
- * The ask and its three answers: the place a visitor reacts to an experiment.
+ * The ask and its two answers, an upvote and a downvote: the place a visitor
+ * reacts to an experiment.
  *
  * The verdicts are buttons that carry their own counts, so the tally and the
  * way to add to it are one row. Signed in, a tap is the whole act: the
@@ -55,7 +56,10 @@ export function ReactionBar({ record, view, reactions, compact = false, detailHr
   const working = busy === subject;
   const error = errors[subject] || null;
   const mine = view.mine;
-  const myVerdict = mine?.value?.reaction || null;
+  // The word their record holds, and the button it is: an old `more` lights
+  // "More of this". A word with no button (an old `curious`) lights neither.
+  const myWord = mine?.value?.reaction || null;
+  const myVerdict = reactionFor(myWord)?.key || null;
   const myNote = mine?.value?.text || '';
 
   // The verdict a signed-out visitor has picked, waiting on their handle.
@@ -253,9 +257,9 @@ export function ReactionBar({ record, view, reactions, compact = false, detailHr
         <p className="experiment-react-line" aria-live="polite">
           {status || (
             <>
-              {myVerdict ? (
+              {myWord ? (
                 <>
-                  You said <strong>{reactionFor(myVerdict)?.tally || myVerdict}</strong>, as{' '}
+                  You said <strong>{reactionFor(myWord)?.tally || myWord}</strong>, as{' '}
                   {nameOf(signer)}.{' '}
                   {compact && detailHref && (
                     <>
