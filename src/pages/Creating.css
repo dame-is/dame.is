@@ -152,3 +152,136 @@
   gap: var(--space-3);
   flex-wrap: wrap;
 }
+
+/* PROTOTYPE, not for merging as is. Three ways to show a cover whole on
+   /creating, switched with ?try=mat|rows|catalogue. The one that is kept
+   stays and the other two, with the switch in Creating.jsx, go. */
+
+/* --- mat: the same even grid, each cover whole inside one frame ---------- */
+
+/* Every frame is 3:2 with a margin inside it, so a wide share card and a
+   4:3 photograph both sit whole, like prints in a mount. Rows stay level. */
+.creating-plates[data-try='mat'] .creating-plate-cover {
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+  padding: 7%;
+  background: var(--surface-deep);
+}
+
+.creating-plates[data-try='mat'] .creating-plate-title-page {
+  aspect-ratio: 3 / 2;
+}
+
+/* --- rows: each cover its own shape, a row filled at one height ---------- */
+
+/* A plate's width follows its cover's ratio (--ar), and a row's plates share
+   whatever is left over in proportion, so they finish at one height and the
+   row fills the measure. The row height follows the width of the list, so a
+   pair of share cards still fits side by side on a tablet. A plate stops
+   growing at --row-max, which is what keeps a work alone on its row (or the
+   last row) from stretching across the page. */
+.creating-plates[data-try='rows'] {
+  --row-h: clamp(9rem, 22cqi, 13rem);
+  --row-max: 20rem;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--gutter);
+}
+
+.creating-plates[data-try='rows'] .creating-plate {
+  flex: var(--ar) 1 calc(var(--ar) * var(--row-h));
+  min-width: 0;
+  max-width: calc(var(--ar) * var(--row-max));
+}
+
+.creating-plates[data-try='rows'] .creating-plate-cover,
+.creating-plates[data-try='rows'] .creating-plate-title-page {
+  aspect-ratio: var(--ar);
+  height: auto;
+  object-fit: fill;
+}
+
+@media (max-width: 700px) {
+  .creating-plates[data-try='rows'] {
+    gap: var(--space-5) var(--space-3);
+  }
+}
+
+/* --- catalogue: a work a row, its picture beside its words --------------- */
+
+.creating-plates[data-try='catalogue'] {
+  display: block;
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate {
+  border-top: 1px solid var(--rule);
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate-link {
+  display: grid;
+  grid-template-columns: calc(var(--wing-fig) + 2 * var(--pitch) - var(--gutter)) minmax(0, 1fr);
+  column-gap: var(--gutter);
+  align-items: start;
+  padding-block: var(--space-5);
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate-cover {
+  aspect-ratio: auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 18rem;
+  object-fit: contain;
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate-title-page {
+  display: none;
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate-caption {
+  grid-column: 2;
+  gap: var(--space-1);
+  max-width: var(--text);
+}
+
+.creating-plates[data-try='catalogue'] .creating-plate-title {
+  font-size: var(--text-xl);
+}
+
+.creating-plate-desc {
+  margin-top: var(--space-1);
+  font-family: var(--serif);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  color: var(--ink-soft);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+@media (max-width: 700px) {
+  .creating-plates[data-try='catalogue'] .creating-plate-link {
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    column-gap: var(--space-4);
+    padding-block: var(--space-4);
+  }
+
+  .creating-plates[data-try='catalogue'] .creating-plate-cover {
+    max-height: 7.5rem;
+  }
+
+  .creating-plates[data-try='catalogue'] .creating-plate-title {
+    font-size: var(--text-lg);
+  }
+
+  .creating-plate-desc {
+    font-size: var(--text-sm);
+    -webkit-line-clamp: 2;
+  }
+}
