@@ -63,13 +63,14 @@ export const STATIC_ROUTE_PATTERNS = [
   // The bench and its experiments. Hand-written: experimenting is a page of
   // its own, not a feed verb, so nothing generates these.
   '/experimenting',
-  // An experiment that is a page of this site. A literal segment, so it
-  // outranks `/experimenting/:rkey` below — see matchRoute.
-  '/experimenting/culturing',
-  '/experimenting/sunfarming',
-  '/experimenting/atmospheric-workbench',
-  '/experimenting/reality-map',
-  '/experimenting/:rkey',
+  // The demos built into the site, each under its experiment's page
+  // (BUILT_IN_EXPERIMENTS in src/lib/experiments.js). Three segments, so
+  // nothing here competes with `/experimenting/:slug`.
+  '/experimenting/culturing/demo',
+  '/experimenting/sunfarming/demo',
+  '/experimenting/atmospheric-workbench/demo',
+  '/experimenting/reality-map/demo',
+  '/experimenting/:slug',
   '/participants',
   '/colophon',
   '/admin',

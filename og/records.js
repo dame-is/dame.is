@@ -84,7 +84,7 @@ import {
 import { composeEventLog, livingKindsIndex } from '../src/lib/ratioedLog.js';
 import { audienceIndex, fmtReach } from '../src/lib/ratioedReach.js';
 import { quoteFrom, encodeQuote } from '../src/lib/quote.js';
-import { findExperiment, isDraftExperiment } from '../src/lib/experiments.js';
+import { experimentPath, findExperiment } from '../src/lib/experiments.js';
 
 const SNAPSHOT_TIMEOUT_MS = 2000;
 const PDS_TIMEOUT_MS = 2500;
@@ -273,8 +273,8 @@ export { ALBUMS_SEGMENT, isAlbumPath };
 // /blogging/subscribe is the newsletter's page, not an essay's rkey; the
 // router and the edge both ask the module that owns the newsletter.
 export { isSubscribePath };
-// Likewise /experimenting/culturing: an experiment built into the site, in the
-// place an experiment's record key would be.
+// Likewise /experimenting/culturing/demo: a demo built into the site, under its
+// experiment's page.
 export { isExperimentPagePath };
 
 /** True if `pathname` looks like a slug-addressed record route we can resolve. */
@@ -563,20 +563,26 @@ async function resolveChannel(origin, slug) {
   };
 }
 
-// /experimenting/:rkey — one experiment. The build's snapshot first (it lists
-// every public one), then the PDS for one posted since. A draft is the owner's
-// alone, so it resolves to nothing here and the address answers 404, whichever
-// of the two holds it.
-async function resolveExperiment(origin, rkey) {
+// /experimenting/:slug — one experiment, by its slug or its record key. The
+// build's snapshot first (it lists every public one), then the PDS for one
+// posted or renamed since. A draft is the owner's alone, so it resolves to
+// nothing here and the address answers 404, whichever of the two holds it.
+async function resolveExperiment(origin, slug) {
   const snap = origin
     ? await fetchJson(`${origin}/data/experimenting.json`, SNAPSHOT_TIMEOUT_MS)
     : null;
-  const held = findExperiment(snap?.experiments, rkey);
+  const held = findExperiment(snap?.experiments, slug);
   if (held) return held;
-  const live = await withTimeout(liveByRkey(rkey, [EXPERIMENT_NSID]), PDS_TIMEOUT_MS);
-  return live?.value && !isDraftExperiment(live.value) && String(live.value.title || '').trim()
-    ? live
-    : null;
+  const live = await withTimeout(liveExperiments(), PDS_TIMEOUT_MS);
+  return findExperiment(live, slug);
+}
+
+// The whole collection, which is a handful of records: a slug is a field, so
+// one experiment can't be fetched by it on its own.
+async function liveExperiments() {
+  const pds = await resolvePds(ME_DID).catch(() => null);
+  if (!pds) return [];
+  return listRecords(pds, { repo: ME_DID, collection: EXPERIMENT_NSID, max: 100 }).catch(() => []);
 }
 
 // Every collection is asked at once and the first in order that holds the rkey
@@ -631,6 +637,9 @@ function canonicalPathFor(section, record, slug) {
       ? canonicalWorkPath(record.value, rkey, slug)
       : `/blogging/${encodeURIComponent(rkey)}`;
   }
+  // An experiment answers to its record key and to its slug; the slug is
+  // the address it is known by.
+  if (section === 'experimenting') return experimentPath(record);
   if (section !== 'creating') return `/${section}/${encodeURIComponent(slug)}`;
   return canonicalWorkPath(record?.value, rkey, slug);
 }

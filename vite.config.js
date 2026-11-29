@@ -2,10 +2,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { injectSkyBoot } from './src/lib/skyBoot.js';
 import { effectiveSkyTuning } from './src/lib/skyTuning.js';
+import { BUILT_IN_EXPERIMENTS, demoImagePath } from './src/lib/experiments.js';
 
 // Build identity for the auto-update watcher (see src/hooks/useAutoUpdate.js).
 //
@@ -129,8 +131,46 @@ function skyBootPaint() {
   };
 }
 
+// Each built-in experiment's share image: `og.jpg` in its package, offered as
+// `@dame-is/<name>/og.jpg`, served where the site names it
+// (demoImagePath: /data/experiments/<name>.jpg). Emitted into the build and
+// answered by the dev server, so the address works in both. A package that
+// doesn't ship one yet is skipped with a warning; src/lib/experiments.test.js
+// is what insists on it.
+function experimentShareImages() {
+  const requireHere = createRequire(import.meta.url);
+  const images = BUILT_IN_EXPERIMENTS.flatMap(({ name }) => {
+    try {
+      return [{ url: demoImagePath(name), file: requireHere.resolve(`@dame-is/${name}/og.jpg`) }];
+    } catch {
+      console.warn(`[experiments] @dame-is/${name} has no og.jpg; its demo has no share image.`);
+      return [];
+    }
+  });
+  return {
+    name: 'dame-experiment-share-images',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const image = images.find((i) => i.url === String(req.url || '').split('?')[0]);
+        if (!image) return next();
+        res.setHeader('content-type', 'image/jpeg');
+        res.end(readFileSync(image.file));
+      });
+    },
+    generateBundle() {
+      for (const image of images) {
+        this.emitFile({
+          type: 'asset',
+          fileName: image.url.slice(1),
+          source: readFileSync(image.file),
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), emitVersionJson(), skyBootPaint()],
+  plugins: [react(), emitVersionJson(), skyBootPaint(), experimentShareImages()],
   server: {
     port: 5173,
   },

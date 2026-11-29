@@ -6,7 +6,8 @@
   "description": "A small cel-shaded game about building a solar farm on an island grid.",
   "exports": {
     ".": "./src/index.js",
-    "./meta": "./src/meta.js"
+    "./meta": "./src/meta.js",
+    "./og.jpg": "./og.jpg"
   },
   "scripts": {
     "dev": "vite",

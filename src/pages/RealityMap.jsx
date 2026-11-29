@@ -1,4 +1,4 @@
-// /experimenting/reality-map: a diagram of what is inside what, in three
+// /experimenting/reality-map/demo: a diagram of what is inside what, in three
 // dimensions.
 //
 // The diagram is three triangles of circles, each row named: Multiverse at
@@ -22,7 +22,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import RealityMap, { TITLE } from '@dame-is/reality-map';
 import AtUriHead from '../components/AtUriHead.jsx';
 import { useExperimentForPage } from '../hooks/useExperimentForPage.js';
-import { rkeyFromAtUri } from '../lib/atproto.js';
 import {
   EXPERIMENTING_PATH,
   REALITY_MAP_PATH,
@@ -34,7 +33,7 @@ export default function RealityMapPage() {
   const navigate = useNavigate();
   const exit = useCallback(() => navigate(EXPERIMENTING_PATH), [navigate]);
   const react = record
-    ? `${experimentPath(rkeyFromAtUri(record.uri))}#react`
+    ? `${experimentPath(record)}#react`
     : null;
   // ?view=zoom opens on the zoom. While more than one way of drawing the
   // diagram is being tried, ?take= picks one.

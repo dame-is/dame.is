@@ -15,12 +15,16 @@ This file is how the folder works. What an experiment should be like to open
 and use (full screen, phones first) is in [`CLAUDE.md`](CLAUDE.md), written
 for the agents that build them.
 
-| folder                                             | what it is                                                                        | on the site                            |
-| -------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------- |
-| [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing`             |
-| [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming`            |
-| [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench` |
-| [`reality-map/`](reality-map/)                     | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/reality-map`           |
+| folder                                             | what it is                                                                        | its demo on the site                        |
+| -------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------- |
+| [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing/demo`             |
+| [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming/demo`            |
+| [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench/demo` |
+| [`reality-map/`](reality-map/)                     | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/reality-map/demo`           |
+
+Each experiment also has a page about it at `/experimenting/{slug}`, which is
+its `is.dame.experiment` record: the description, a picture, the button to the
+demo and the reactions.
 
 ## How it fits together
 
@@ -39,6 +43,7 @@ An experiment's folder looks like this:
 experiments/<name>/
   package.json        its name (@dame-is/<name>), dependencies and scripts
   README.md           what it is, how it works, what might come next
+  og.jpg              its share image, 1200×630
   index.html          the standalone page
   standalone/         the standalone entry: mounts the experiment full-window
   vite.config.js      the standalone build
@@ -51,8 +56,8 @@ experiments/<name>/
 Two rules keep a folder portable:
 
 - **The site imports only what `package.json`'s `exports` offers.** That is
-  the component, and `meta` (plain strings, so a route table or a page head can
-  read them without pulling in a 3D engine).
+  the component, `meta` (plain strings, so a route table or a page head can
+  read them without pulling in a 3D engine), and `og.jpg`.
 - **The experiment imports nothing from outside its folder** except what its
   own `package.json` lists. It brings its own styles and reads none of the
   site's tokens or fonts, so it looks the same embedded as it does alone.
@@ -85,28 +90,33 @@ directly. The root's `npm test` and `npm run lint` cover the experiments too.
 1. **Make the folder.** Copy the shape above. Name the package
    `@dame-is/<name>`, list what it depends on, and export a React component
    from `src/index.js` and a `TITLE` and `PITCH` from `src/meta.js`.
+   Put a share image at `og.jpg` and add `"./og.jpg": "./og.jpg"` to
+   `exports` (see [`CLAUDE.md`](CLAUDE.md), "Its share image").
 2. **Install.** Add `"@dame-is/<name>": "*"` to the root `package.json`'s
    dependencies and run `npm install` at the root, which links it and updates
    the lockfile.
 3. **Give it a page on the site.** A file in `src/pages/` and a lazy route
-   for it in `src/App.jsx`. An experiment takes the whole window: render it
+   for it at `/experimenting/<name>/demo` in `src/App.jsx`. An experiment takes the whole window: render it
    alone, hand it a way back out and the address of its reactions, the way
    [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) and
    [`src/pages/Culturing.jsx`](../src/pages/Culturing.jsx) do, and add its
-   path to `IMMERSIVE_EXPERIMENT_PATHS` so the site stands its own interface
-   down there. The other kind, a page of the site with the experiment on it
+   name to `BUILT_IN_EXPERIMENTS` (with `immersive: true`) so the site stands
+   its own interface down there. The other kind, a page of the site with the experiment on it
    ([`ExperimentPage`](../src/components/ExperimentPage.jsx), as
    [`src/pages/AtmosphericWorkbench.jsx`](../src/pages/AtmosphericWorkbench.jsx)
    uses), is from before that was the rule, and is for when it is asked for.
-4. **Register the address.** A built-in experiment lives at
-   `/experimenting/<name>`, where an experiment's record key would otherwise
-   be, so the router and the edge have to be told it is a page. The list is in
+4. **Register the address.** A built-in demo lives at
+   `/experimenting/<name>/demo`, under its experiment's page, so the router
+   and the edge have to be told it is a page. The list is in
    [`lexicons/EXPERIMENTING.md`](../lexicons/EXPERIMENTING.md#experiments-built-into-the-site);
    a test in `src/lib/experiments.test.js` fails until every part of it is
    done.
 5. **Put it on the bench.** Post an `is.dame.experiment` record whose `url` is
-   the page's full address (`https://dame.is/experimenting/<name>`). That
-   record is what lists it at `/experimenting` and collects its reactions.
+   the demo's full address (`https://dame.is/experimenting/<name>/demo`).
+   That record is what lists it at `/experimenting`, gives it a page at
+   `/experimenting/<name>` (or whatever slug it is given) and collects its
+   reactions. Leave its picture on "the demo's share image" and the page and
+   the bench show `og.jpg`.
 
 ## Taking one out
 

@@ -36,10 +36,10 @@ export const LLMS_SURFACES = [
   '/blogging',
   '/creating',
   '/experimenting',
-  '/experimenting/culturing',
-  '/experimenting/sunfarming',
-  '/experimenting/atmospheric-workbench',
-  '/experimenting/reality-map',
+  '/experimenting/culturing/demo',
+  '/experimenting/sunfarming/demo',
+  '/experimenting/atmospheric-workbench/demo',
+  '/experimenting/reality-map/demo',
   '/curating',
   '/posting',
   '/logging',
@@ -192,7 +192,7 @@ export function buildLlmsTxt({
     for (const r of bench) {
       const date = String(r.value.createdAt || '').slice(0, 10);
       const notes = [r.value.pitch || '', date && `Posted ${date}.`].filter(Boolean).join(' ');
-      out.push(llmsLink(r.value.title, experimentPath(rkeyFromAtUri(r.uri)), notes));
+      out.push(llmsLink(r.value.title, experimentPath(r), notes));
     }
   }
 

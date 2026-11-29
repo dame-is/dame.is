@@ -188,3 +188,24 @@ describe('site.standard.document derive', () => {
     expect(derive(record, {})).toBe(record);
   });
 });
+
+describe('is.dame.experiment derive', () => {
+  const derive = LEXICONS[COLLECTIONS.experiment].derive;
+
+  it('makes a blank slug from the title', () => {
+    expect(derive({ title: 'Nesting, take 2' }).slug).toBe('nesting-take-2');
+  });
+
+  it('keeps a slug once it has one, whatever the title becomes', () => {
+    expect(derive({ title: 'Something else', slug: 'nesting' }).slug).toBe('nesting');
+  });
+
+  it('folds a typed slug into an address', () => {
+    expect(derive({ title: 'T', slug: 'My Thing!' }).slug).toBe('my-thing');
+  });
+
+  it('leaves a record with nothing to make one from alone', () => {
+    const record = { title: '   ' };
+    expect(derive(record)).toBe(record);
+  });
+});

@@ -6,7 +6,8 @@
   "description": "A workbench of simulated petri dishes: pour a medium, add cultures, and watch what grows.",
   "exports": {
     ".": "./src/index.js",
-    "./meta": "./src/meta.js"
+    "./meta": "./src/meta.js",
+    "./og.jpg": "./og.jpg"
   },
   "scripts": {
     "dev": "vite",

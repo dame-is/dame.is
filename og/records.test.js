@@ -244,6 +244,18 @@ function worldFetch({ records = {}, snapshots = {}, posts = {}, slingshot = {} }
             })
           : notFound();
       }
+      if (url.startsWith(`${PDS}/xrpc/com.atproto.repo.listRecords`)) {
+        const collection = new URL(url).searchParams.get('collection');
+        return json({
+          records: Object.entries(records)
+            .filter(([key]) => key.startsWith(`${collection}/`))
+            .map(([key, value]) => ({
+              uri: `at://${ME_DID}/${key}`,
+              cid: 'bafyreiexamplecid',
+              value,
+            })),
+        });
+      }
       if (url.startsWith('https://slingshot.microcosm.blue/xrpc/com.atproto.repo.getRecord')) {
         const q = new URL(url).searchParams;
         const key = `${q.get('collection')}/${q.get('rkey')}`;
@@ -355,6 +367,27 @@ describe('recordMeta — /experimenting/:rkey', () => {
     const meta = await recordMeta('/experimenting/3fresh', ORIGIN);
     expect(meta.title).toBe('Fresh idea');
     expect(meta.description).toBe('Just now.');
+  });
+
+  it('finds one by its slug, and calls the slug its address', async () => {
+    worldFetch({
+      snapshots: {
+        experimenting: { experiments: [held('3exp', { title: 'Nesting', slug: 'nesting' })] },
+      },
+    });
+    for (const path of ['/experimenting/nesting', '/experimenting/3exp']) {
+      const meta = await recordMeta(path, ORIGIN);
+      expect(meta.title).toBe('Nesting');
+      expect(meta.canonicalPath).toBe('/experimenting/nesting');
+    }
+  });
+
+  it('finds one by a slug given since the build', async () => {
+    worldFetch({
+      snapshots: { experimenting: { experiments: [] } },
+      records: { [`${NSID}/3fresh`]: { title: 'Fresh idea', slug: 'fresh' } },
+    });
+    expect((await recordMeta('/experimenting/fresh', ORIGIN))?.title).toBe('Fresh idea');
   });
 
   it('resolves nothing for a draft, wherever it is held', async () => {

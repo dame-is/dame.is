@@ -6,7 +6,8 @@
   "description": "A workbench for clouds and for what light does in the sky: halos, sun dogs and rainbows traced a ray at a time.",
   "exports": {
     ".": "./src/index.js",
-    "./meta": "./src/meta.js"
+    "./meta": "./src/meta.js",
+    "./og.jpg": "./og.jpg"
   },
   "scripts": {
     "dev": "vite",
