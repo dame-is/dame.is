@@ -65,12 +65,14 @@ the one it replaces, and "Take it back" deletes it.
 
 An experiment's `url` can point anywhere. When the thing to try is a page of
 this site, the page lives under the bench, in the place an experiment's record
-key would be. There are three: `/experimenting/culturing`, a bench of simulated
+key would be. There are four: `/experimenting/culturing`, a bench of simulated
 petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
 `/experimenting/sunfarming`, a small game about a solar farm
-([`experiments/sunfarming/`](../experiments/sunfarming/)), and
+([`experiments/sunfarming/`](../experiments/sunfarming/)),
 `/experimenting/atmospheric-workbench`, a sky on a bench
-([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)).
+([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)),
+and `/experimenting/nesting`, a diagram of what is inside what that can be
+turned around ([`experiments/nesting/`](../experiments/nesting/)).
 
 - The path is listed in `EXPERIMENT_PAGE_PATHS` in
   [`src/lib/experiments.js`](../src/lib/experiments.js). The router gives it
@@ -80,20 +82,21 @@ petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
 - The page is not a record. What puts it on the bench is an ordinary
   `is.dame.experiment` record whose `url` is the page's full address, for
   example `https://dame.is/experimenting/culturing`, so "Try it" opens it.
-- The page finds that record by the address (`experimentForPage`) and links
-  to its reactions. Until one is posted it only links back to the bench. That
-  much is the same for every built-in experiment, so it is one component,
-  [`src/components/ExperimentPage.jsx`](../src/components/ExperimentPage.jsx),
-  which each one's page wraps itself in.
-- A game is the exception. It takes the whole window, so it has no page round
-  it: its path is also in `IMMERSIVE_EXPERIMENT_PATHS`, and on such a path
-  `App.jsx` draws none of the site's interface (the bars, the dock, the
-  inspect layer, the owner's tools) and the site's single-key shortcuts stand
-  down. The game is handed a way back out instead, which goes to its record's
-  page (found the same way, `useExperimentForPage`) so that leaving the game
-  lands on its reactions, or to the bench until there is a record.
-  [`src/pages/Sunfarming.jsx`](../src/pages/Sunfarming.jsx) is the one there
-  is.
+- The page finds that record by the address (`experimentForPage`, through
+  the hook `useExperimentForPage`) and links to its reactions. Until one is
+  posted it only links back to the bench.
+- An experiment takes the whole window, so it has no page round it: its path
+  is also in `IMMERSIVE_EXPERIMENT_PATHS`, and on such a path `App.jsx` draws
+  none of the site's interface (the bars, the dock, the inspect layer, the
+  owner's tools) and the site's single-key shortcuts stand down. The
+  experiment is handed a way back out instead, and the address of its
+  reactions once there is a record.
+  [`src/pages/Nesting.jsx`](../src/pages/Nesting.jsx) is the plainest of
+  these. Sunfarming's way out goes to its record's page, so that leaving the
+  game lands on its reactions.
+- The atmospheric workbench is the exception, from before that was the rule.
+  It is a page of the site with the workbench on it, and the page round it is
+  [`src/components/ExperimentPage.jsx`](../src/components/ExperimentPage.jsx).
 
 The experiment itself is a package of its own under
 [`experiments/`](../experiments/), which the site imports and nothing more;
@@ -111,8 +114,8 @@ the first four are done:
 | `og/pages.js`                                  | its title and description, for the head and card |
 | `og/llms.js`, `scripts/prefetch.mjs`           | the path, for `llms.txt` and the sitemap        |
 
-And, for one that takes the whole window, the path in
-`IMMERSIVE_EXPERIMENT_PATHS` beside the first.
+And the path in `IMMERSIVE_EXPERIMENT_PATHS` beside the first, unless it is
+to sit in a page of the site.
 
 ## How the reactions are read
 

@@ -1,0 +1,278 @@
+/* Nesting brings its own look: a sheet of paper, one ink and one serif. It
+   reads none of the site's tokens, so it is the same embedded as alone. The
+   canvas takes its paper and ink from `background-color` and `color` here
+   (stage.js reads them back), so this file is the whole palette. */
+
+.nesting {
+  --nest-page: #f3eedd;
+  --nest-ink: #1f231b;
+  --nest-soft: #565a4c;
+  --nest-rule: #cfc8b1;
+  /* Room the drawing leaves for what is laid over it, top and bottom. */
+  --nest-top: 52px;
+  --nest-bottom: 84px;
+  /* The take drawn as balls gives each tetrahedron a colour. */
+  --nest-ball-1: #3d5a80;
+  --nest-ball-2: #b5553c;
+  --nest-ball-3: #c2983a;
+
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: min(46rem, 86vh);
+  overflow: hidden;
+  background: var(--nest-page);
+  color: var(--nest-ink);
+  font-family:
+    'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia,
+    serif;
+  font-size: 16px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nesting *,
+.nesting *::before,
+.nesting *::after {
+  box-sizing: border-box;
+}
+
+/* A host's stylesheet may have plans for every paragraph, list and button.
+   The few used here start from nothing. */
+.nesting p,
+.nesting ol,
+.nesting a,
+.nesting button {
+  max-width: none;
+  margin: 0;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The take that travels is drawn light on dark. */
+.nesting--descent {
+  --nest-page: #14171a;
+  --nest-ink: #ece7d6;
+  --nest-soft: #a9a694;
+  --nest-rule: #33383a;
+}
+
+.nesting--fill {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  width: auto;
+  height: auto;
+}
+
+.nesting:focus-visible {
+  outline: 2px solid var(--nest-ink);
+  outline-offset: -2px;
+}
+
+.nesting-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--nest-page);
+  color: var(--nest-ink);
+  cursor: grab;
+  /* Every drag here turns the drawing or picks a level; none scrolls. */
+  touch-action: none;
+}
+
+.nesting-canvas:active {
+  cursor: grabbing;
+}
+
+/* In the document for a screen reader, out of sight for everyone else. */
+.nesting-list {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nesting-top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  padding: max(4px, env(safe-area-inset-top))
+    max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.nesting-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--nest-ink);
+  font: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+  text-decoration-color: var(--nest-rule);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* The switch between the two views: two words, the one showing underlined. */
+.nesting-views {
+  display: flex;
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+.nesting-view {
+  color: var(--nest-soft);
+  text-decoration-color: transparent;
+}
+
+.nesting-view[aria-pressed='true'] {
+  color: var(--nest-ink);
+  text-decoration-color: currentColor;
+}
+
+/* On a phone there is no room for it beside the other two, so it takes a
+   line of its own under them and the drawing starts a little lower. */
+.nesting-react {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  min-height: 36px;
+}
+
+.nesting--react {
+  --nest-top: 86px;
+}
+
+@media (min-width: 701px) {
+  .nesting-react {
+    flex-basis: auto;
+    min-height: 44px;
+  }
+
+  .nesting--react {
+    --nest-top: 52px;
+  }
+}
+
+.nesting-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.nesting-foot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* On a wide screen the two buttons stay near the name between them. */
+  max-width: 30rem;
+  margin: 0 auto;
+  padding: 0 max(10px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+/* The zoom draws right to the edges, so the name at the foot gets a wash of
+   paper behind it, the full width of the window, to stay readable. */
+.nesting--zoom .nesting-foot {
+  padding-top: 28px;
+}
+
+.nesting--zoom .nesting-foot::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: -1;
+  background: linear-gradient(to bottom, transparent, var(--nest-page) 55%);
+}
+
+.nesting-readout {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.nesting-name {
+  display: block;
+  overflow: hidden;
+  font-size: clamp(22px, 6.4vw, 34px);
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nesting-hint {
+  color: var(--nest-soft);
+  font-size: 15px;
+}
+
+.nesting-tip {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.nesting-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--nest-rule);
+  border-radius: 50%;
+  background: var(--nest-page);
+  color: var(--nest-ink);
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.nesting-step:hover:not(:disabled) {
+  border-color: var(--nest-ink);
+}
+
+.nesting-step:disabled {
+  color: var(--nest-rule);
+  cursor: default;
+}
+
+.nesting-link:focus-visible,
+.nesting-step:focus-visible {
+  outline: 2px solid var(--nest-ink);
+  outline-offset: 2px;
+}
+
+.nesting-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  background: var(--nest-page);
+  text-align: center;
+}

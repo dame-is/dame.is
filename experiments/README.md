@@ -11,11 +11,16 @@ The point is that an experiment can leave. If one turns out to be good enough
 to be a project, its folder is already the project: copy it out, `npm install`,
 and it runs.
 
+This file is how the folder works. What an experiment should be like to open
+and use (full screen, phones first) is in [`CLAUDE.md`](CLAUDE.md), written
+for the agents that build them.
+
 | folder                                             | what it is                                                                        | on the site                            |
 | -------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------- |
 | [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing`             |
 | [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming`            |
 | [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench` |
+| [`nesting/`](nesting/)                             | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/nesting`               |
 
 ## How it fits together
 
@@ -52,7 +57,7 @@ Two rules keep a folder portable:
   own `package.json` lists. It brings its own styles and reads none of the
   site's tokens or fonts, so it looks the same embedded as it does alone.
 
-Sunfarming keeps both. Culturing keeps the first and bends the second, on
+Sunfarming and Nesting keep both. Culturing keeps the first and bends the second, on
 purpose: it was built as a page of the site and is dressed in the site's kit.
 What it borrows goes through exactly two files (`src/host.js` for four
 components, `standalone/host.css` for the base stylesheets), so the list of
@@ -66,7 +71,7 @@ own, as Sunfarming does.
 From the repo root:
 
 ```
-npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182)
+npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, nesting :5183)
 npm test -w @dame-is/sunfarming         # its own tests
 npm run build -w @dame-is/sunfarming    # standalone build, into its dist/
 npm run dev                              # the site, with every experiment embedded
@@ -84,17 +89,15 @@ directly. The root's `npm test` and `npm run lint` cover the experiments too.
    dependencies and run `npm install` at the root, which links it and updates
    the lockfile.
 3. **Give it a page on the site.** A file in `src/pages/` and a lazy route
-   for it in `src/App.jsx`. There are two kinds. Something to look at or poke
-   sits in a page: wrap the component in
-   [`ExperimentPage`](../src/components/ExperimentPage.jsx), the way
-   [`src/pages/AtmosphericWorkbench.jsx`](../src/pages/AtmosphericWorkbench.jsx)
-   does, and it gets the site's title, pitch and links round it. A game, or a
-   bench worked with its tools laid over it, takes the whole window: render it
-   alone and hand it a way back out, the way
-   [`src/pages/Sunfarming.jsx`](../src/pages/Sunfarming.jsx) and
+   for it in `src/App.jsx`. An experiment takes the whole window: render it
+   alone, hand it a way back out and the address of its reactions, the way
+   [`src/pages/Nesting.jsx`](../src/pages/Nesting.jsx) and
    [`src/pages/Culturing.jsx`](../src/pages/Culturing.jsx) do, and add its
    path to `IMMERSIVE_EXPERIMENT_PATHS` so the site stands its own interface
-   down there.
+   down there. The other kind, a page of the site with the experiment on it
+   ([`ExperimentPage`](../src/components/ExperimentPage.jsx), as
+   [`src/pages/AtmosphericWorkbench.jsx`](../src/pages/AtmosphericWorkbench.jsx)
+   uses), is from before that was the rule, and is for when it is asked for.
 4. **Register the address.** A built-in experiment lives at
    `/experimenting/<name>`, where an experiment's record key would otherwise
    be, so the router and the edge have to be told it is a page. The list is in
