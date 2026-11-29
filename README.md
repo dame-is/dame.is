@@ -391,8 +391,12 @@ kit, and borrows that through one file
 
 `/experimenting/nesting` is a diagram of what is inside what: twenty-eight
 levels from Multiverse down to Strings and three question marks, drawn on
-paper as three triangles of circles. Here each triangle is a tetrahedron that
-can be turned and tilted, and a level can be picked by its name.
+paper as three triangles of circles. It has two views. In **Diagram** each
+triangle is a tetrahedron that can be turned and tilted, and a level can be
+picked by its name. **Zoom** rides one track through all the levels: each is a
+line drawing of one thing (a galaxy, a planet, a house, a person, a cell, an
+atom), and each opens out of a part of the one before. Pinch, scroll or drag
+to travel, or use the marks down the edge. Switching views keeps the level.
 
 It is the fourth [experiment](#experimenting) built into the site and takes
 the whole window, as [Culturing](#culturing) and [Sunfarming](#sunfarming)
@@ -403,8 +407,9 @@ It is a package of its own, [`experiments/nesting/`](experiments/nesting/),
 which the site imports as `@dame-is/nesting` into one page
 ([`src/pages/Nesting.jsx`](src/pages/Nesting.jsx)). It is drawn on a 2D
 canvas with no 3D engine, so its chunk is small. Its
-[README](experiments/nesting/README.md) has how the lattice is built and
-drawn, the three ways of drawing it that are being compared (`?take=`), and
+[README](experiments/nesting/README.md) has how the lattice and the zoom's
+drawings are built, what the zoom makes up and how far it is from scale, the
+three ways of drawing the diagram that are being compared (`?take=`), and
 what has not been checked.
 
 ## Newsletter

@@ -20,7 +20,7 @@ for the agents that build them.
 | [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing`             |
 | [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming`            |
 | [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench` |
-| [`nesting/`](nesting/)                             | A diagram of what is inside what, as tetrahedra that turn.                        | `/experimenting/nesting`               |
+| [`nesting/`](nesting/)                             | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/nesting`               |
 
 ## How it fits together
 

@@ -109,8 +109,8 @@
   left: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  column-gap: 4px;
   padding: max(4px, env(safe-area-inset-top))
     max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
   pointer-events: none;
@@ -134,8 +134,44 @@
   pointer-events: auto;
 }
 
-.nesting-react {
+/* The switch between the two views: two words, the one showing underlined. */
+.nesting-views {
+  display: flex;
   margin-left: auto;
+  pointer-events: auto;
+}
+
+.nesting-view {
+  color: var(--nest-soft);
+  text-decoration-color: transparent;
+}
+
+.nesting-view[aria-pressed='true'] {
+  color: var(--nest-ink);
+  text-decoration-color: currentColor;
+}
+
+/* On a phone there is no room for it beside the other two, so it takes a
+   line of its own under them and the drawing starts a little lower. */
+.nesting-react {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  min-height: 36px;
+}
+
+.nesting--react {
+  --nest-top: 86px;
+}
+
+@media (min-width: 701px) {
+  .nesting-react {
+    flex-basis: auto;
+    min-height: 44px;
+  }
+
+  .nesting--react {
+    --nest-top: 52px;
+  }
 }
 
 .nesting-link:hover {
@@ -158,6 +194,20 @@
   pointer-events: none;
 }
 
+/* The zoom draws right to the edges, so the name at the foot gets a wash of
+   paper behind it, the full width of the window, to stay readable. */
+.nesting--zoom .nesting-foot {
+  padding-top: 28px;
+}
+
+.nesting--zoom .nesting-foot::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: -1;
+  background: linear-gradient(to bottom, transparent, var(--nest-page) 55%);
+}
+
 .nesting-readout {
   flex: 1;
   min-width: 0;
@@ -176,6 +226,12 @@
 .nesting-hint {
   color: var(--nest-soft);
   font-size: 15px;
+}
+
+.nesting-tip {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
 }
 
 .nesting-step {

@@ -7,6 +7,7 @@
 
 import { LEVELS, ROWS } from './levels.js';
 import { column, rowRadius, RISE } from './lattice.js';
+import { TAU, clamp, mix, parseColor, smooth } from './ink.js';
 
 /**
  * The ways of drawing it that are being tried. `lattice` is the one a host
@@ -22,21 +23,9 @@ export const TAKES = Object.freeze({
   descent: { hollow: true, shrink: 0.1, travel: true },
 });
 
-const TAU = Math.PI * 2;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const smooth = (t) => t * t * (3 - 2 * t);
 const MAX_TILT = 0.55;
 const IDLE_SPIN = 0.12; // radians a second, when nobody is holding it
 const SHADES = 16;
-
-function parseColor(value) {
-  const m = String(value).match(/[\d.]+/g) || [0, 0, 0];
-  return [Number(m[0]), Number(m[1]), Number(m[2])];
-}
-
-function mix(a, b, t) {
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
-}
 
 export function createStage({ canvas, take = 'lattice', onSelect } = {}) {
   const config = TAKES[take] || TAKES.lattice;

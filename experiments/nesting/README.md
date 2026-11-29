@@ -1,11 +1,15 @@
 # Nesting
 
 A diagram of what is inside what, from the multiverse down to strings and
-three question marks, lifted off the page so it can be turned around.
+three question marks, in two views. **Diagram** is the drawing itself, lifted
+off the page so it can be turned around. **Zoom** is what the drawing is
+about: one track through all twenty-eight levels, with the camera riding it
+from a foam of universes down into a person, a cell, an atom and whatever
+strings are made of.
 
 ```
 npm run dev      # http://localhost:5183
-npm test         # the lattice
+npm test         # the lattice and the scenes
 npm run build    # a standalone build in dist/
 ```
 
@@ -23,7 +27,7 @@ and three rows named only "(?)". Each circle is joined to the two below it.
 The names and their order are the diagram's, kept as they are
 ([`src/levels.js`](src/levels.js)). Who drew it isn't recorded here yet.
 
-## In three dimensions
+## The diagram view
 
 On paper a circle stands on two. Off the paper it can stand on three, and
 each triangle becomes a tetrahedron: row k is itself a triangle with k circles
@@ -39,7 +43,7 @@ There is no 3D engine. The camera turns about the vertical, with a little
 perspective across and none down, so a row stays a level row however tall the
 column is and the names sit beside their rows as they do on the diagram.
 
-## Using it
+Using it:
 
 - Drag sideways to turn it. Let go and it coasts back to a slow turn of its
   own.
@@ -54,10 +58,72 @@ With `prefers-reduced-motion` it doesn't turn by itself. Nothing is drawn
 while the tab is hidden. The levels are also in the document as an ordered
 list, for a screen reader.
 
-## Three takes
+## The zoom view
 
-The direction is still open, so there are three ways of drawing it, chosen
-with `?take=` in the address:
+Each level is a line drawing of one thing, made to fit a ball of radius 1
+([`src/scenes.js`](src/scenes.js)). A drawing has an outline, which is how
+the thing looks from outside, and an inside, which shows once it is close.
+The inside is mostly the thing's parts, each one drawn as the outline of the
+level below. One of those parts is where the track goes next. So a galaxy
+is a disc with two arms; closer, it is stars; one star is a ring that turns
+out to be the outermost orbit of a star system; one of its planets is a globe
+with land on it; and so on down.
+
+The camera ([`src/zoom.js`](src/zoom.js)) does one thing: it heads for that
+part until it fills the view, or backs out again. Where it is on the track is
+one number, 0 at the multiverse and 27 at the last question mark. It opens at
+Person, in the middle, so there is somewhere to go both ways.
+
+- Pinch, scroll, or drag up and down to move along the track. Let go and it
+  settles on the nearest level.
+- Drag sideways to turn the view.
+- The marks down the right-hand edge are the track. Touch one to ride there,
+  or slide along them. The two arrow buttons go a level at a time.
+- Keys: up and down a level at a time, Home and End to either end, left and
+  right to turn.
+
+Some things move by themselves: the galaxy and the planet turn, the planets
+go round their star (the near ones quickest), and the string vibrates. With
+`prefers-reduced-motion` nothing moves by itself and a change of level is a
+cut, not a ride.
+
+Switching views keeps the level: pick Galaxy on the diagram, switch, and the
+zoom opens at the galaxy.
+
+### What it draws, and what it makes up
+
+The diagram names kinds of thing, not particular ones, and the zoom has to
+draw one of each. Where that meant choosing, this is what was chosen:
+
+| level                           | drawn as                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Multiverse                      | A foam of bubbles, each a universe. It has no outline: nothing is known to be outside it.         |
+| Universe                        | A web of threads, with matter gathered where they meet.                                           |
+| Supercluster complex to cluster | Loose gatherings, with no edge to draw: a wall, a clump, then galaxies each lying its own way.    |
+| Galaxy, Star system, Planet     | A two-armed spiral; a star with eight orbits; a globe with seven patches of land.                 |
+| Continent, Country, State       | One invented map, cut finer each time. Nowhere real.                                              |
+| City, Local community, Family   | A street grid, a few streets of houses, and one house with four people in front of it.            |
+| Person                          | An artist's mannequin, with vessels through it.                                                   |
+| Organ system, Organ             | The airways, and a lung, sliced into the sheets of tissue it is built from.                       |
+| Tissue, Cell, Organelle         | A sheet of packed cells; a cell with a nucleus; a mitochondrion with its folded inner membrane.   |
+| Molecule                        | A ring of six atoms with arms: the shape of a small sugar, not any one molecule.                  |
+| Atom                            | A cloud of electrons in two shells round a nucleus.                                               |
+| Hadrons & Electrons             | One proton or neutron: three quarks, and coils for what holds them.                               |
+| Quarks & Gluons, Strings (?)    | A quark as a ring with one closed loop in it, vibrating. Strings are a hypothesis, not a finding. |
+| (?) three times                 | Rings with question marks in them, fewer each time, and at the bottom just one.                   |
+
+None of it is to scale. Every step down is drawn as about the same amount of
+zoom, where the real steps run from a factor of a few (a state in its
+country) to tens of millions (a star system in its galaxy). An atom's nucleus
+is tens of thousands of times narrower than the atom, and is drawn here at a
+twentieth of it. The track also follows
+one thing at each level and leaves the rest behind, as the diagram does when
+it grows a new triangle from a single circle.
+
+## Three takes on the diagram
+
+How the diagram view is drawn is still open, so there are three ways of
+drawing it, chosen with `?take=` in the address:
 
 | `?take=`                | what it is                                                                                                                                                                                                  |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -84,13 +150,21 @@ import Nesting from '@dame-is/nesting';
 ```
 
 `fill` takes the whole window. `onExit` and `exitLabel` give it a "Back to …"
-button, and `reactHref` a "Say what you make of it" link. It brings its own
-stylesheet and reads none of the host's, and depends on nothing but React.
+button, and `reactHref` a "Say what you make of it" link. `view="zoom"` opens
+on the zoom (`?view=zoom` in the address does the same in the standalone
+build and on the site). It brings its own stylesheet and reads none of the
+host's, and depends on nothing but React.
 
 ## What hasn't been checked
 
-It has been looked at in headless Chromium at 390×700 and 1440×900, alone and
-inside the site. It has not been tried on a real phone, so how a drag feels
-under a thumb and how fast it draws there are unknown. A phone turned on its
-side gets the whole column squeezed into the short side, with the names too
-small to read; that layout hasn't been designed yet.
+Both views have been looked at in headless Chromium at 390×664 and 1440×900,
+alone and inside the site, and driven there with synthetic touches (tap,
+drag, pinch). Neither has been tried on a real phone, so how a drag or a
+pinch feels under a thumb and how fast it draws there are unknown. A phone
+turned on its side gets the diagram's whole column squeezed into the short
+side, with the names too small to read; that layout hasn't been designed yet.
+
+The science in the zoom is from memory, not checked against sources. The
+order of the levels is the diagram's and the drawings are schematic, but the
+two ratios quoted above (galaxy to star system, atom to nucleus) are
+round figures that should be checked before anyone leans on them.

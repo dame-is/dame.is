@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A diagram of what is inside what, from the multiverse down to strings, as pyramids that turn.",
+  "description": "A diagram of what is inside what, from the multiverse down to strings, to turn around or zoom through level by level.",
   "exports": {
     ".": "./src/index.js",
     "./meta": "./src/meta.js"
