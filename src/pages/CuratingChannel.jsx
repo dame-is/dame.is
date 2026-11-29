@@ -4,41 +4,24 @@ import { Play } from 'lucide-react';
 import PageShell from '../components/PageShell.jsx';
 import Lightbox from '../components/Lightbox.jsx';
 import SortSwitch from '../components/SortSwitch.jsx';
-import { formatDateFull } from '../lib/time.js';
 import { CreatingGridSkeleton } from '../components/Skeleton.jsx';
-import { useLiveFeed } from '../hooks/useLiveFeed.js';
+import { useCuratingGallery } from '../hooks/useCuratingGallery.js';
 import { useSortParam } from '../hooks/useSortParam.js';
-import { fetchSnapshot } from '../lib/snapshot.js';
-import { resolvePds, getRecord, toAtUri } from '../lib/atproto.js';
+import { toAtUri } from '../lib/atproto.js';
 import {
-  fetchChannelMeta,
-  fetchAllBlocks,
   arenaText,
   orderBlocks,
   resolveBlockOrder,
   BLOCK_ORDERS,
   galleryFacts,
+  blockName,
+  blockCredit,
+  blockPath,
+  reverseImageSearchUrl,
 } from '../lib/arena.js';
 import { videoEmbedSrc } from '../lib/videoEmbed.js';
 import { ME_DID, COLLECTIONS } from '../config.js';
 import './Curating.css';
-
-// Live-fetch result for "this gallery does not exist / is disabled". A
-// sentinel (rather than null) so useLiveFeed treats it as a resolved value
-// and it replaces any stale snapshot render.
-const NOT_FOUND = { notFound: true };
-
-function hostname(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return null;
-  }
-}
-
-function reverseSearchUrl(imageUrl) {
-  return `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
-}
 
 // The player for an Embed block whose host we can frame (YouTube, Vimeo);
 // null for the rest, which open as their preview image like a link does.
@@ -53,74 +36,7 @@ export default function CuratingChannel() {
   const { slug } = useParams();
   const [lightbox, setLightbox] = useState(-1);
 
-  const { items, status } = useLiveFeed({
-    strategy: 'snapshot-first',
-    name: `curating-${slug}`,
-    fetchLive: async () => {
-      const pds = await resolvePds(ME_DID);
-      let record;
-      try {
-        record = await getRecord(pds, {
-          repo: ME_DID,
-          collection: COLLECTIONS.arenaChannel,
-          rkey: slug,
-        });
-      } catch (err) {
-        // The PDS answers 400 RecordNotFound for unknown rkeys; anything
-        // else (network, 5xx) should keep the snapshot render instead of
-        // flashing "not found".
-        if (err?.status === 400 || err?.status === 404) return NOT_FOUND;
-        throw err;
-      }
-      const v = record?.value || {};
-      if (!v.arenaSlug || v.enabled === false) return NOT_FOUND;
-      const meta = await fetchChannelMeta(v.arenaSlug);
-      // The meta call carries the channel's updated_at; when it matches
-      // the snapshot we already painted from, reuse those blocks instead
-      // of re-paginating the whole channel (the expensive part).
-      const snap = await fetchSnapshot(`curating-${slug}`).catch(() => null);
-      const snapIsCurrent =
-        snap?.gallery?.arenaSlug === v.arenaSlug &&
-        Boolean(snap?.gallery?.updatedAt) &&
-        snap.gallery.updatedAt === meta?.updated_at;
-      const { blocks, truncated } = snapIsCurrent
-        ? { blocks: snap.blocks || [], truncated: !!snap.truncated }
-        : await fetchAllBlocks(v.arenaSlug);
-      return {
-        gallery: {
-          slug,
-          arenaSlug: v.arenaSlug,
-          title: v.title || arenaText(meta?.title) || slug,
-          description: v.description || arenaText(meta?.description) || '',
-          blockCount: blocks.length,
-          updatedAt: meta?.updated_at || null,
-          createdAt: meta?.created_at || null,
-          // How the record wants the blocks laid out. Applied at render rather
-          // than baked in here, so a random gallery is random per visit and a
-          // change to the record takes hold without waiting for a rebuild.
-          blockOrder: v.blockOrder || undefined,
-          pinnedBlockIds: Array.isArray(v.pinnedBlockIds) ? v.pinnedBlockIds : undefined,
-        },
-        truncated,
-        blocks,
-        // Carry the record cid so the page can hint at its backing record; the
-        // at-uri itself is derived from the slug (the rkey is the slug).
-        recordCid: record?.cid || null,
-      };
-    },
-    mapItems: (d) => {
-      if (!d) return null;
-      if (d.notFound) return d;
-      if (!d.gallery) return null;
-      return {
-        gallery: d.gallery,
-        blocks: d.blocks || [],
-        truncated: !!d.truncated,
-        recordCid: d.recordCid || null,
-      };
-    },
-    deps: [slug],
-  });
+  const { items, status } = useCuratingGallery(slug);
 
   // One seed for the visit. A gallery paints from the build snapshot and then
   // again from are.na, and a re-render (opening the lightbox) paints a third
@@ -231,10 +147,7 @@ export default function CuratingChannel() {
               // among the visual (non-text) blocks. A link or embed tile is
               // captioned with the page title, falling back to its domain.
               const vIndex = visualBlocks.indexOf(b);
-              const caption =
-                b.type === 'link' || b.type === 'embed'
-                  ? b.sourceTitle || b.title || (b.sourceUrl ? hostname(b.sourceUrl) : null)
-                  : null;
+              const caption = b.type === 'link' || b.type === 'embed' ? blockName(b) || null : null;
               const playable = Boolean(playerSrc(b));
               const noun = playable ? 'video' : 'image';
               // A captioned tile's name starts with its caption, so what's on
@@ -292,29 +205,25 @@ export default function CuratingChannel() {
               // A player sizes to its own aspect, not the preview image's
               // (YouTube's is a letterboxed 4:3 frame around a 16:9 video).
               const size = embedSrc ? b.embed || {} : b;
-              // The caption says where the image came from. An are.na title
-              // that's only a filename ("0_0-1-.jpeg") says nothing, so the
-              // channel stands in for it.
-              const named = b.title && !/\.(jpe?g|png|gif|webp|avif)$/i.test(b.title) ? b.title : null;
               return {
                 src: b.large,
                 alt: b.alt,
-                caption: named || gallery?.title || undefined,
-                credit: [
-                  'are.na',
-                  b.connectedAt ? `connected ${formatDateFull(b.connectedAt)}` : null,
-                  size.width && size.height ? `${size.width}×${size.height}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · '),
+                // What the block is called, or the channel when it is only a
+                // filename ("0_0-1-.jpeg"), which says nothing.
+                caption: blockName(b) || gallery?.title || undefined,
+                credit: blockCredit(b, size),
                 width: size.width || undefined,
                 height: size.height || undefined,
                 thumb: b.thumb?.src || undefined,
+                // The block's own page, to send somebody one block rather than
+                // the whole gallery. Its link unfurls as the block.
+                recordHref: blockPath(slug, b.id),
+                recordLabel: 'page',
                 sourceUrl: b.sourceUrl || undefined,
                 embedSrc: embedSrc || undefined,
                 // Reverse-searching a video's poster frame finds nothing worth
                 // having, so embeds keep only their source link.
-                searchUrl: b.type === 'embed' ? undefined : reverseSearchUrl(b.large),
+                searchUrl: b.type === 'embed' ? undefined : reverseImageSearchUrl(b.large),
               };
             })}
           />

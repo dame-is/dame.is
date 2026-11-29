@@ -267,3 +267,60 @@
     gap: 4px;
   }
 }
+
+/* One block on a page of its own (CuratingBlock.jsx). The picture first and
+   whole, as in the lightbox: never cropped, never wider than its own pixels
+   or the type area, and never taller than most of a screen. The title under
+   it is its caption. */
+.curating-plate {
+  margin: 0;
+}
+
+.curating-plate-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 75dvh;
+  outline: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  outline-offset: -1px;
+}
+
+.curating-plate-embed {
+  display: block;
+  width: 100%;
+  max-height: 75dvh;
+  border: 0;
+}
+
+/* A text block is its words: often one, sometimes a paragraph, set large
+   either way. */
+.curating-plate-text {
+  max-width: var(--measure);
+  font-family: var(--serif);
+  font-size: var(--text-3xl);
+  line-height: 1.25;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* "source · reverse image search", in the words the lightbox uses. */
+.curating-plate-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  font-family: var(--sans);
+  font-size: var(--text-meta);
+  text-indent: 0;
+}
+
+.curating-plate-links a {
+  color: var(--ink-muted);
+}
+
+.curating-plate-from {
+  margin: var(--space-5) 0 0;
+  text-indent: 0;
+}

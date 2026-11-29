@@ -77,6 +77,7 @@ describe('matchRoute', () => {
     expect(matchRoute('/blogging/some-post')).toBe('/blogging/:slug');
     expect(matchRoute('/mothing/2026-04-24')).toBe('/mothing/:rkey');
     expect(matchRoute('/curating/red-blue-yellow')).toBe('/curating/:slug');
+    expect(matchRoute('/curating/red-blue-yellow/22934342')).toBe('/curating/:slug/:block');
   });
 
   it('prefers a literal segment over a parameter at the same position', () => {

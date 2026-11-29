@@ -20,6 +20,12 @@ import { useChromeBar } from '../hooks/useChromeBar.jsx';
  *
  * `facts` is a short line set under the title, before the intro: a gallery's
  * "Updated October 29, 2026 · 250 blocks · 2 years old".
+ *
+ * `editAtUri` names the record the owner's pencil opens when it isn't the
+ * record the page is. A curated block's page is its mirrored block record,
+ * which the next mirror run would overwrite, so its pencil opens the gallery's
+ * record instead. Everything else that reads the page's record (the
+ * masthead's lexicon, the footer's dates, the inspector) still reads `atUri`.
  */
 export default function PageShell({
   title,
@@ -28,6 +34,7 @@ export default function PageShell({
   above,
   atUri,
   cid,
+  editAtUri,
   children,
   headTitle,
   crumbNote = null,
@@ -37,8 +44,8 @@ export default function PageShell({
   // sheet can target "this page" (a blog post, the home page record, etc.).
   const { registerPageRecord, registerSelectionPage } = useEditMode();
   useEffect(() => {
-    registerPageRecord(atUri ? { atUri, cid } : null);
-  }, [atUri, cid, registerPageRecord]);
+    registerPageRecord(atUri || editAtUri ? { atUri, cid, editAtUri } : null);
+  }, [atUri, cid, editAtUri, registerPageRecord]);
   useEffect(() => {
     registerSelectionPage(selectable);
   }, [selectable, registerSelectionPage]);

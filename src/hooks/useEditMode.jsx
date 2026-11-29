@@ -136,7 +136,9 @@ export function EditModeProvider({ children }) {
   const pathRef = useRef(location.pathname);
   pathRef.current = location.pathname;
   const registerPageRecord = useCallback((rec) => {
-    setPageRecord(rec && rec.atUri ? { ...rec, path: pathRef.current } : null);
+    // `editAtUri` alone is enough: a page can have something for the pencil
+    // to open before (or without) a record of its own.
+    setPageRecord(rec && (rec.atUri || rec.editAtUri) ? { ...rec, path: pathRef.current } : null);
   }, []);
 
   // PageShell reports whether its route carries its own selection / moderation
