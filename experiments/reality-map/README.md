@@ -1,4 +1,4 @@
-# Nesting
+# Reality map
 
 A diagram of what is inside what, from the multiverse down to strings and
 three question marks, in two views. **Diagram** is the drawing itself, lifted
@@ -13,7 +13,7 @@ npm test         # the lattice and the scenes
 npm run build    # a standalone build in dist/
 ```
 
-(From the repo root: `npm run dev -w @dame-is/nesting`, and so on.)
+(From the repo root: `npm run dev -w @dame-is/reality-map`, and so on.)
 
 ## The diagram
 
@@ -74,8 +74,9 @@ part until it fills the view, or backs out again. Where it is on the track is
 one number, 0 at the multiverse and 27 at the last question mark. It opens at
 Person, in the middle, so there is somewhere to go both ways.
 
-- Pinch, scroll, or drag up and down to move along the track. Let go and it
-  settles on the nearest level.
+- Drag or scroll down to go down a level and up to go up one, the same way
+  the two arrow buttons point. Pinch works too: spread to go in. Let go and
+  it settles on the nearest level.
 - Drag sideways to turn the view.
 - The marks down the right-hand edge are the track. Touch one to ride there,
   or slide along them. The two arrow buttons go a level at a time.
@@ -89,6 +90,32 @@ cut, not a ride.
 
 Switching views keeps the level: pick Galaxy on the diagram, switch, and the
 zoom opens at the galaxy.
+
+## What a level is
+
+In either view, the name of the level in hand is shown large at the foot, and
+it is a button. It opens a sheet with the opening of that level's Wikipedia
+article and a link to the rest ([`src/Info.jsx`](src/Info.jsx)). The three
+"(?)" levels have no article, and the sheet says so.
+
+The excerpts are kept in the repo ([`src/articles.js`](src/articles.js)),
+not fetched by the page, so opening the sheet costs a visitor nothing and
+sends Wikipedia nothing about them. [`scripts/wikipedia.mjs`](scripts/wikipedia.mjs)
+writes that file from Wikipedia's summary API, with whole sentences up to
+about 380 characters each, and records the revision each came from:
+
+```
+npm run excerpts      # fetch them again; they were last fetched 2026-11-29
+```
+
+Most levels use the article of the same name. Where the diagram's word and
+Wikipedia's differ, the script says which article was chosen and why: the
+diagram's "Star system", a star and what goes round it, is Wikipedia's
+"Planetary system", for one.
+
+The excerpts are Wikipedia's text, used under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and the
+sheet credits them. That licence, not this repo's, covers `src/articles.js`.
 
 ### What it draws, and what it makes up
 
@@ -134,14 +161,14 @@ drawing it, chosen with `?take=` in the address:
 `packed` and `descent` are rough. Once one is chosen the others come out,
 along with the `take` prop and the reading of `?take=` in
 [`standalone/main.jsx`](standalone/main.jsx) and the site's
-`src/pages/Nesting.jsx`.
+`src/pages/RealityMap.jsx`.
 
 ## As a component
 
 ```jsx
-import Nesting from '@dame-is/nesting';
+import RealityMap from '@dame-is/reality-map';
 
-<Nesting
+<RealityMap
   fill
   onExit={leave}
   exitLabel="dame.is"
@@ -157,9 +184,9 @@ host's, and depends on nothing but React.
 
 ## What hasn't been checked
 
-Both views have been looked at in headless Chromium at 390×664 and 1440×900,
-alone and inside the site, and driven there with synthetic touches (tap,
-drag, pinch). Neither has been tried on a real phone, so how a drag or a
+Both views and the info sheet have been looked at in headless Chromium at
+390×664 and 1440×900, alone and inside the site, and driven there with
+synthetic touches (tap, drag, pinch). Neither has been tried on a real phone, so how a drag or a
 pinch feels under a thumb and how fast it draws there are unknown. A phone
 turned on its side gets the diagram's whole column squeezed into the short
 side, with the names too small to read; that layout hasn't been designed yet.

@@ -35,23 +35,23 @@ export function experimentPath(rkey) {
  * /experimenting/sunfarming, a small game about building a solar farm on an
  * island. The third is /experimenting/atmospheric-workbench, a sky on a
  * bench: clouds to shape, and halos and rainbows traced a ray at a time. The
- * fourth is /experimenting/nesting, a diagram of what is inside what, from
+ * fourth is /experimenting/reality-map, a diagram of what is inside what, from
  * the multiverse down to strings, that can be turned around.
  *
  * Each is a package of its own under experiments/ (experiments/culturing,
  * experiments/sunfarming, experiments/atmospheric-workbench,
- * experiments/nesting) that the site only imports; see experiments/README.md
+ * experiments/reality-map) that the site only imports; see experiments/README.md
  * for that arrangement.
  */
 export const CULTURING_PATH = `${EXPERIMENTING_PATH}/culturing`;
 export const SUNFARMING_PATH = `${EXPERIMENTING_PATH}/sunfarming`;
 export const ATMOSPHERIC_WORKBENCH_PATH = `${EXPERIMENTING_PATH}/atmospheric-workbench`;
-export const NESTING_PATH = `${EXPERIMENTING_PATH}/nesting`;
+export const REALITY_MAP_PATH = `${EXPERIMENTING_PATH}/reality-map`;
 export const EXPERIMENT_PAGE_PATHS = Object.freeze([
   CULTURING_PATH,
   SUNFARMING_PATH,
   ATMOSPHERIC_WORKBENCH_PATH,
-  NESTING_PATH,
+  REALITY_MAP_PATH,
 ]);
 
 const withoutTrailingSlash = (pathname) => String(pathname || '').replace(/\/+$/, '');
@@ -73,7 +73,7 @@ export function isExperimentPagePath(pathname) {
 export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([
   SUNFARMING_PATH,
   CULTURING_PATH,
-  NESTING_PATH,
+  REALITY_MAP_PATH,
 ]);
 
 export function isImmersiveExperimentPath(pathname) {

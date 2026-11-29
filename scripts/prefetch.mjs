@@ -563,7 +563,7 @@ const SITEMAP_SURFACES = [
   '/experimenting/culturing',
   '/experimenting/sunfarming',
   '/experimenting/atmospheric-workbench',
-  '/experimenting/nesting',
+  '/experimenting/reality-map',
   '/curating',
   '/posting',
   '/logging',

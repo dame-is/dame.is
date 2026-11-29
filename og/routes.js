@@ -68,7 +68,7 @@ export const STATIC_ROUTE_PATTERNS = [
   '/experimenting/culturing',
   '/experimenting/sunfarming',
   '/experimenting/atmospheric-workbench',
-  '/experimenting/nesting',
+  '/experimenting/reality-map',
   '/experimenting/:rkey',
   '/participants',
   '/colophon',
@@ -167,6 +167,8 @@ export const REDIRECT_SOURCES = [
   // The roster's old address. The SPA still has a <Navigate> for it, but a
   // crawler never runs that, and was indexing a duplicate of the home page.
   '/participants',
+  // Reality map's first address, from the few hours it was called Nesting.
+  '/experimenting/nesting',
   '/skeet-tools',
   '/ratingalttext',
   '/flushing',
