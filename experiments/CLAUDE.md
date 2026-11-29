@@ -16,7 +16,7 @@ Items marked *(inferred)* are Claude's reading of the experiments already here, 
 - Every experiment ships a share image: `og.jpg` at the root of its folder, 1200×630, offered in `package.json`'s `exports` as `"./og.jpg"`. It is what a link to the demo unfurls as, and the picture on the bench and on the experiment's page when the record takes the demo's picture, which is the default. A test fails until it is there.
 - Make it from the experiment itself, a screenshot of it doing what it does, rather than a card with its title on it. Close any dialog or first-run hint first. *(noted by Claude, 2026-11-29)*
 - Take it at 1200×630, or larger at the same proportions and scaled down. A canvas smaller than that can be shot at a device scale of 2 and cropped to it. *(noted by Claude, 2026-11-29)*
-- The bench cuts it to 4:3 for a plate, which loses 180px from each side, so keep what matters in the middle 840px. *(noted by Claude, from the plates' CSS)*
+- The bench shows it whole on a plate, in a 3:2 mount, so nothing is cut from its sides. *(noted by Claude, from the plates' CSS, 2026-11-29)*
 - Keep it near or under 100 KB. *(noted by Claude, 2026-11-29)*
 - When the experiment changes enough that the picture no longer shows it, take a new one.
 

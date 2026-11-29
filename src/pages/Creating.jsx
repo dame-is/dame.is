@@ -21,10 +21,6 @@ import { ME_DID, COLLECTIONS } from '../config.js';
 import '../components/FeedFilters.css';
 import './Creating.css';
 
-// PROTOTYPE, not for merging as is: three ways to show a cover whole, picked
-// with ?try=mat|rows|catalogue so they can be compared on the real page.
-const TRY_VARIANTS = ['mat', 'rows', 'catalogue'];
-
 const STANDARD_DOC = 'site.standard.document';
 
 /** A work's year, the portfolio's folio. Ages ("1y ago") went stale and
@@ -37,16 +33,13 @@ function yearOf(v) {
 }
 
 /**
- * One work as a plate: the cover cropped to 4:3 on bare paper inside a
+ * One work as a plate: the cover shown whole, mounted in a 3:2 frame inside a
  * neutral keyline, then "software · 2026" and the title. A work with no
  * cover gets a title page instead of an empty box: an inset rule, the kind
  * top left, the title centred, the year bottom right.
  */
-function WorkPlate({ record, variant }) {
+function WorkPlate({ record }) {
   const v = record.value || {};
-  // The cover's own shape, read once it has loaded. A real build would need
-  // this before the image arrives (see the notes on the "rows" direction).
-  const [ratio, setRatio] = useState(null);
   // Blog-homed docs cross-posted here may lack a `path`; fall back to the
   // rkey so the link still resolves at /creating/:slug.
   const slug = workSlug(v) || rkeyFromAtUri(record.uri);
@@ -55,23 +48,14 @@ function WorkPlate({ record, variant }) {
   const year = yearOf(v);
   const title = smartenText(v.title || slug);
   return (
-    <li
-      className="creating-plate"
-      data-nsid={nsidFromAtUri(record.uri) || undefined}
-      data-cover={thumb ? 'yes' : 'no'}
-      style={variant ? { '--ar': thumb ? ratio || 1.78 : 1.5 } : undefined}
-    >
+    <li className="creating-plate" data-nsid={nsidFromAtUri(record.uri) || undefined}>
       <Link to={`/creating/${slug}`} className="creating-plate-link">
         {thumb ? (
           <img
             className="creating-plate-cover"
             src={thumb.url}
             alt={thumb.alt || ''}
-            loading={variant ? 'eager' : 'lazy'}
-            onLoad={(e) => {
-              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-              if (w && h) setRatio(Math.round((w / h) * 1000) / 1000);
-            }}
+            loading="lazy"
             onError={(e) => swapToOriginal(e, thumb.original)}
           />
         ) : (
@@ -84,11 +68,6 @@ function WorkPlate({ record, variant }) {
         <span className="creating-plate-caption">
           <span className="creating-plate-kind">{[category, year].filter(Boolean).join(' · ')}</span>
           <span className="creating-plate-title">{title}</span>
-          {variant === 'catalogue' && v.description && (
-            <span className="creating-plate-desc">
-              {smartenText(String(v.description).replace(/\s+/g, ' ').trim())}
-            </span>
-          )}
         </span>
       </Link>
     </li>
@@ -122,7 +101,6 @@ async function loadWorks() {
 export default function Creating() {
   const [params] = useSearchParams();
   const q = params.get('q') || '';
-  const variant = TRY_VARIANTS.includes(params.get('try')) ? params.get('try') : null;
   const { title, intro } = usePageContent('creating');
 
   const { items: works, status } = useLiveFeed({
@@ -241,9 +219,9 @@ export default function Creating() {
       ) : (
         // Plates in reading order, row by row, newest first (the round-robin
         // masonry read top-to-bottom per column instead).
-        <ul className="creating-plates reveal-stagger" data-try={variant || undefined}>
+        <ul className="creating-plates reveal-stagger">
           {filtered.map((r, i) => (
-            <WorkPlate key={r.uri || i} record={r} variant={variant} />
+            <WorkPlate key={r.uri || i} record={r} />
           ))}
         </ul>
       )}

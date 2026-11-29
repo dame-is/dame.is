@@ -43,27 +43,35 @@
   }
 }
 
-/* Every cover is cut to 4:3, so a row's covers stay level however long the
-   titles under them run. The work page shows the image whole. */
+/* Every cover is shown whole, mounted: a 3:2 frame on the page's deeper tint
+   with a margin inside it, so a wide share card and a tall photograph both
+   fit, and a row's covers stay level however long the titles under them run.
+   (Covers were cut to 4:3, which took the sides off every share card.) */
 .creating-plate-cover,
 .creating-plate-title-page {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  background: var(--page);
+  aspect-ratio: 3 / 2;
   outline: 1px solid var(--plate-keyline);
   outline-offset: -1px;
   transition: outline-color 200ms ease;
+}
+
+.creating-plate-cover {
+  padding: 7%;
+  object-fit: contain;
+  background: var(--surface-deep);
 }
 
 /* A title page for a work with no cover: a rule inset 12px, the kind top
    left, the title centred, the year bottom right, on the paper. */
 .creating-plate-title-page {
   position: relative;
+  background: var(--page);
   display: grid;
   grid-template-rows: auto 1fr auto;
   padding: 22px;
+  overflow: hidden;
   box-shadow: inset 0 0 0 12px var(--page), inset 0 0 0 13px var(--rule);
 }
 
@@ -94,6 +102,31 @@
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+}
+
+/* A narrow plate (two across on a phone) has a frame about 115px tall, which
+   the title page above outgrew, leaving its row uneven. There it draws in the
+   margin and the rule, sets the title a size down and stops it at two lines.
+   The caption underneath still carries the title whole. */
+.creating-plate {
+  container-type: inline-size;
+}
+
+@container (max-width: 17rem) {
+  .creating-plate-title-page {
+    padding: 12px;
+    box-shadow: inset 0 0 0 6px var(--page), inset 0 0 0 7px var(--rule);
+  }
+
+  .creating-plate-tp-kind,
+  .creating-plate-tp-year {
+    line-height: var(--leading-solid);
+  }
+
+  .creating-plate-tp-title {
+    font-size: var(--text-base);
+    -webkit-line-clamp: 2;
+  }
 }
 
 .creating-plate-caption {
@@ -151,137 +184,4 @@
   display: flex;
   gap: var(--space-3);
   flex-wrap: wrap;
-}
-
-/* PROTOTYPE, not for merging as is. Three ways to show a cover whole on
-   /creating, switched with ?try=mat|rows|catalogue. The one that is kept
-   stays and the other two, with the switch in Creating.jsx, go. */
-
-/* --- mat: the same even grid, each cover whole inside one frame ---------- */
-
-/* Every frame is 3:2 with a margin inside it, so a wide share card and a
-   4:3 photograph both sit whole, like prints in a mount. Rows stay level. */
-.creating-plates[data-try='mat'] .creating-plate-cover {
-  aspect-ratio: 3 / 2;
-  object-fit: contain;
-  padding: 7%;
-  background: var(--surface-deep);
-}
-
-.creating-plates[data-try='mat'] .creating-plate-title-page {
-  aspect-ratio: 3 / 2;
-}
-
-/* --- rows: each cover its own shape, a row filled at one height ---------- */
-
-/* A plate's width follows its cover's ratio (--ar), and a row's plates share
-   whatever is left over in proportion, so they finish at one height and the
-   row fills the measure. The row height follows the width of the list, so a
-   pair of share cards still fits side by side on a tablet. A plate stops
-   growing at --row-max, which is what keeps a work alone on its row (or the
-   last row) from stretching across the page. */
-.creating-plates[data-try='rows'] {
-  --row-h: clamp(9rem, 22cqi, 13rem);
-  --row-max: 20rem;
-  container-type: inline-size;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6) var(--gutter);
-}
-
-.creating-plates[data-try='rows'] .creating-plate {
-  flex: var(--ar) 1 calc(var(--ar) * var(--row-h));
-  min-width: 0;
-  max-width: calc(var(--ar) * var(--row-max));
-}
-
-.creating-plates[data-try='rows'] .creating-plate-cover,
-.creating-plates[data-try='rows'] .creating-plate-title-page {
-  aspect-ratio: var(--ar);
-  height: auto;
-  object-fit: fill;
-}
-
-@media (max-width: 700px) {
-  .creating-plates[data-try='rows'] {
-    gap: var(--space-5) var(--space-3);
-  }
-}
-
-/* --- catalogue: a work a row, its picture beside its words --------------- */
-
-.creating-plates[data-try='catalogue'] {
-  display: block;
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate {
-  border-top: 1px solid var(--rule);
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate-link {
-  display: grid;
-  grid-template-columns: calc(var(--wing-fig) + 2 * var(--pitch) - var(--gutter)) minmax(0, 1fr);
-  column-gap: var(--gutter);
-  align-items: start;
-  padding-block: var(--space-5);
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate-cover {
-  aspect-ratio: auto;
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: 18rem;
-  object-fit: contain;
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate-title-page {
-  display: none;
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate-caption {
-  grid-column: 2;
-  gap: var(--space-1);
-  max-width: var(--text);
-}
-
-.creating-plates[data-try='catalogue'] .creating-plate-title {
-  font-size: var(--text-xl);
-}
-
-.creating-plate-desc {
-  margin-top: var(--space-1);
-  font-family: var(--serif);
-  font-size: var(--text-base);
-  line-height: var(--leading-ui);
-  color: var(--ink-soft);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-
-@media (max-width: 700px) {
-  .creating-plates[data-try='catalogue'] .creating-plate-link {
-    grid-template-columns: 7.5rem minmax(0, 1fr);
-    column-gap: var(--space-4);
-    padding-block: var(--space-4);
-  }
-
-  .creating-plates[data-try='catalogue'] .creating-plate-cover {
-    max-height: 7.5rem;
-  }
-
-  .creating-plates[data-try='catalogue'] .creating-plate-title {
-    font-size: var(--text-lg);
-  }
-
-  .creating-plate-desc {
-    font-size: var(--text-sm);
-    -webkit-line-clamp: 2;
-  }
 }
