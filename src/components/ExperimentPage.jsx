@@ -14,7 +14,6 @@
 import { Link } from 'react-router-dom';
 import PageShell from './PageShell.jsx';
 import { useExperimentForPage } from '../hooks/useExperimentForPage.js';
-import { rkeyFromAtUri } from '../lib/atproto.js';
 import { EXPERIMENTING_PATH, experimentPath } from '../lib/experiments.js';
 
 export default function ExperimentPage({ path, title, intro, children }) {
@@ -32,7 +31,7 @@ export default function ExperimentPage({ path, title, intro, children }) {
           {record && (
             <span>
               <span aria-hidden="true"> · </span>
-              <Link to={`${experimentPath(rkeyFromAtUri(record.uri))}#react`}>
+              <Link to={`${experimentPath(record)}#react`}>
                 Say what you make of it
               </Link>
             </span>

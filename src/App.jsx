@@ -469,32 +469,30 @@ export default function App() {
                       /welcoming by vercel.json. */}
                   <Route path="/guestbook" element={<Navigate to="/welcoming" replace />} />
                   {/* Quick prototypes and concepts, posted for reactions: the
-                      bench, and a page for each experiment, keyed by its
-                      record key. Not a feed verb, so neither route is
-                      generated. */}
+                      bench, and a page for each experiment at its slug. Not a
+                      feed verb, so neither route is generated. */}
                   <Route path="/experimenting" element={<Experimenting />} />
-                  {/* An experiment that is a page of this site: a bench of
-                      simulated petri dishes (experiments/culturing). It sits where
-                      an experiment's record key would, and a plate travels
-                      in the query (?plate=…), not in the path. It takes the
-                      whole window: see `immersive` above. */}
-                  <Route path="/experimenting/culturing" element={<Culturing />} />
-                  {/* And a second: a small game about a solar farm
-                      (experiments/sunfarming). It takes the whole window:
-                      see `immersive` above. */}
-                  <Route path="/experimenting/sunfarming" element={<Sunfarming />} />
-                  {/* And a third: a workbench for clouds, halos and rainbows
+                  {/* The demos built into the site, each under its
+                      experiment's page (BUILT_IN_EXPERIMENTS in
+                      lib/experiments.js). A bench of simulated petri dishes
+                      (experiments/culturing), where a plate travels in the
+                      query (?plate=…), not in the path. It takes the whole
+                      window: see `immersive` above. */}
+                  <Route path="/experimenting/culturing/demo" element={<Culturing />} />
+                  {/* A small game about a solar farm (experiments/sunfarming).
+                      It takes the whole window too. */}
+                  <Route path="/experimenting/sunfarming/demo" element={<Sunfarming />} />
+                  {/* A workbench for clouds, halos and rainbows
                       (experiments/atmospheric-workbench). A page with a bench
-                      on it, like the first. */}
+                      on it, from before demos took the whole window. */}
                   <Route
-                    path="/experimenting/atmospheric-workbench"
+                    path="/experimenting/atmospheric-workbench/demo"
                     element={<AtmosphericWorkbench />}
                   />
-                  {/* And a fourth: a diagram of what is inside what, turned
-                      into something that turns (experiments/nesting). It
-                      takes the whole window: see `immersive` above. */}
-                  <Route path="/experimenting/nesting" element={<Nesting />} />
-                  <Route path="/experimenting/:rkey" element={<Experiment />} />
+                  {/* A diagram of what is inside what, turned into something
+                      that turns (experiments/nesting). The whole window. */}
+                  <Route path="/experimenting/nesting/demo" element={<Nesting />} />
+                  <Route path="/experimenting/:slug" element={<Experiment />} />
                   {/* The roster is Ratioed's, and lives under Ratioed. This is
                       the short address for it, the way /guestbook above is the
                       short address for the page it redirects to. */}

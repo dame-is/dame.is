@@ -560,10 +560,10 @@ const SITEMAP_SURFACES = [
   '/blogging',
   '/creating',
   '/experimenting',
-  '/experimenting/culturing',
-  '/experimenting/sunfarming',
-  '/experimenting/atmospheric-workbench',
-  '/experimenting/nesting',
+  '/experimenting/culturing/demo',
+  '/experimenting/sunfarming/demo',
+  '/experimenting/atmospheric-workbench/demo',
+  '/experimenting/nesting/demo',
   '/curating',
   '/posting',
   '/logging',
@@ -628,7 +628,7 @@ function buildSitemap({
 
   // Each experiment's own page. Drafts are the owner's alone and stay out.
   for (const r of listExperiments(experiments)) {
-    push(experimentPath(rkeyFromAtUri(r.uri)), r.value.updatedAt || experimentDate(r));
+    push(experimentPath(r), r.value.updatedAt || experimentDate(r));
   }
 
   // A document cross-posted onto the other section by a tag is listed once,

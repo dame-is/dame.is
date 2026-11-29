@@ -20,15 +20,17 @@ is.dame.experiment.reaction       ← on EACH VISITOR's repo: their reaction
 ### `is.dame.experiment` — an experiment
 
 One record per experiment, keyed by TID, on the host's repo. It renders on the
-bench at `/experimenting` and on a page of its own at `/experimenting/{rkey}`.
+bench at `/experimenting` and on a page of its own at `/experimenting/{slug}`.
 
 | field       | what it is                                                                                |
 | ----------- | ----------------------------------------------------------------------------------------- |
 | `title`     | Required.                                                                                 |
-| `pitch`     | The idea in a sentence or two (≤600 graphemes). The loudest prose on the entry.           |
+| `slug`      | The page's address. Unset: the built-in demo's name its `url` leads to, else the rkey.     |
+| `pitch`     | The description, a sentence or two (≤600 graphemes). "Description" in the admin.          |
 | `kind`      | `concept`, `prototype` or `sketch` (open set): how far along it is.                       |
 | `url`       | Where it can be tried. Becomes the "Try it" button; only `http(s)` is ever linked.        |
-| `image`     | One picture, a blob (`imageAlt` is its alt text).                                         |
+| `imageFrom` | Where the picture comes from: `demo` (the og:image at `url`), `upload` (`image`) or `none`. |
+| `image`     | An uploaded picture, a blob (`imageAlt` is the alt text of whichever picture shows).      |
 | `content`   | An optional longer write-up, a `pub.leaflet.content` body like a blog post's.             |
 | `ask`       | The question set above the reaction buttons. Default: "What do you make of it?"           |
 | `status`    | `open` (taking reactions, the default), `pursuing` (being built) or `shelved`.            |
@@ -38,6 +40,19 @@ bench at `/experimenting` and on a page of its own at `/experimenting/{rkey}`.
 Write one in the admin: **Content → Experimenting → New**
 (`/admin?c=is.dame.experiment&mode=new`), or from the "Post an experiment"
 button the owner sees on `/experimenting`.
+
+The slug is the address because the record key can't be: every reaction
+points at the record's at-uri, and a record can't be renamed without a new
+key, which would orphan them all. So the key stays, the slug changes, and
+`/experimenting/{rkey}` forwards to `/experimenting/{slug}`. A slug left
+blank is made from the title when the record is saved, and whatever is typed
+is folded into lowercase letters, digits and hyphens (`cleanSlug`). An old
+slug stops answering once it is changed; nothing keeps a list of them.
+
+`imageFrom` left unset means the upload when there is one and the demo's
+share image otherwise. A built-in demo's share image is a file of this site
+(below). Any other page's is its og:image, read through `/api/unfurl` when
+the bench or the experiment's page is opened.
 
 ### `is.dame.experiment.reaction` — a reaction
 
@@ -64,29 +79,41 @@ the one it replaces, and "Take it back" deletes it.
 ## Experiments built into the site
 
 An experiment's `url` can point anywhere. When the thing to try is a page of
-this site, the page lives under the bench, in the place an experiment's record
-key would be. There are four: `/experimenting/culturing`, a bench of simulated
-petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
-`/experimenting/sunfarming`, a small game about a solar farm
+this site, the demo runs under its experiment's page, at
+`/experimenting/{name}/demo`. There are four: `culturing`, a bench of
+simulated petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
+`sunfarming`, a small game about a solar farm
 ([`experiments/sunfarming/`](../experiments/sunfarming/)),
-`/experimenting/atmospheric-workbench`, a sky on a bench
+`atmospheric-workbench`, a sky on a bench
 ([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)),
-and `/experimenting/nesting`, a diagram of what is inside what that can be
-turned around ([`experiments/nesting/`](../experiments/nesting/)).
+and `nesting`, a diagram of what is inside what that can be turned around
+([`experiments/nesting/`](../experiments/nesting/)). They are listed in
+`BUILT_IN_EXPERIMENTS` in [`src/lib/experiments.js`](../src/lib/experiments.js).
 
-- The path is listed in `EXPERIMENT_PAGE_PATHS` in
-  [`src/lib/experiments.js`](../src/lib/experiments.js). The router gives it
-  its own route, and the edge asks `isExperimentPagePath` before treating a
-  path under `/experimenting` as a record, so it is served as a page (with its
-  own entry in `og/pages.js`) instead of 404ing as a key that names nothing.
-- The page is not a record. What puts it on the bench is an ordinary
-  `is.dame.experiment` record whose `url` is the page's full address, for
-  example `https://dame.is/experimenting/culturing`, so "Try it" opens it.
+Until 2026-11-29 the demos sat at `/experimenting/{name}`. That is the
+experiment's own page now: a record whose `url` still names the old address
+is read as naming the demo, and with no record for it, the address forwards to
+the demo (a 307 at the edge, a redirect in the app).
+
+- The demo's path comes from its entry in `BUILT_IN_EXPERIMENTS` and is
+  listed in `EXPERIMENT_PAGE_PATHS`. The router gives it its own route, and
+  the edge serves it as a page (with its own entry in `og/pages.js`) whose
+  og:image is the demo's share image.
+- The demo is not a record. What puts it on the bench is an ordinary
+  `is.dame.experiment` record whose `url` is the demo's full address, for
+  example `https://dame.is/experimenting/culturing/demo`, so "Try it" opens
+  it. That record's page answers to the demo's name (`/experimenting/culturing`)
+  until it is given a slug of its own.
+- Each ships a share image, `og.jpg` at its package root (1200×630, exported
+  as `@dame-is/{name}/og.jpg`). The site's build serves it at
+  `/data/experiments/{name}.jpg` (`demoImagePath`; the plugin is in
+  `vite.config.js`).
 - The page finds that record by the address (`experimentForPage`, through
   the hook `useExperimentForPage`) and links to its reactions. Until one is
   posted it only links back to the bench.
-- An experiment takes the whole window, so it has no page round it: its path
-  is also in `IMMERSIVE_EXPERIMENT_PATHS`, and on such a path `App.jsx` draws
+- A demo takes the whole window, so it has no page round it: its entry in
+  `BUILT_IN_EXPERIMENTS` says `immersive: true`, which puts its path in
+  `IMMERSIVE_EXPERIMENT_PATHS`, and on such a path `App.jsx` draws
   none of the site's interface (the bars, the dock, the inspect layer, the
   owner's tools) and the site's single-key shortcuts stand down. The
   experiment is handed a way back out instead, and the address of its
@@ -101,21 +128,22 @@ turned around ([`experiments/nesting/`](../experiments/nesting/)).
 The experiment itself is a package of its own under
 [`experiments/`](../experiments/), which the site imports and nothing more;
 [`experiments/README.md`](../experiments/README.md) is that arrangement. What
-the site has to be told about a new one's address is this, and the test
-"is a page to the router, the crumbs and the edge" in
-[`src/lib/experiments.test.js`](../src/lib/experiments.test.js) fails until
-the first four are done:
+the site has to be told about a new one's address is this, and the tests
+"is a page to the router, the crumbs and the edge" and "ships a share image"
+in [`src/lib/experiments.test.js`](../src/lib/experiments.test.js) fail until
+the first four are done and the image is there:
 
-| where                                          | what                                            |
-| ---------------------------------------------- | ----------------------------------------------- |
-| `src/lib/experiments.js`                       | the path, in `EXPERIMENT_PAGE_PATHS`            |
-| `src/App.jsx`                                  | a lazy route, above `/experimenting/:rkey`      |
-| `src/lib/breadcrumbs.js`, `og/routes.js`       | the same route, for the crumbs and the edge     |
-| `og/pages.js`                                  | its title and description, for the head and card |
-| `og/llms.js`, `scripts/prefetch.mjs`           | the path, for `llms.txt` and the sitemap        |
+| where                                          | what                                                   |
+| ---------------------------------------------- | ------------------------------------------------------ |
+| `src/lib/experiments.js`                       | its name in `BUILT_IN_EXPERIMENTS`, and `immersive`    |
+| `src/App.jsx`                                  | a lazy route at `/experimenting/{name}/demo`           |
+| `src/lib/breadcrumbs.js`, `og/routes.js`       | the same route, for the crumbs and the edge            |
+| `og/pages.js`                                  | its title and description, for the head and card       |
+| `og/llms.js`, `scripts/prefetch.mjs`           | the path, for `llms.txt` and the sitemap               |
+| `experiments/{name}/og.jpg`, its `package.json` | the share image, and `"./og.jpg"` in its `exports`     |
 
-And the path in `IMMERSIVE_EXPERIMENT_PATHS` beside the first, unless it is
-to sit in a page of the site.
+`immersive: true` is the default for a new one; `false` is the atmospheric
+workbench, which sits in a page of the site.
 
 ## How the reactions are read
 

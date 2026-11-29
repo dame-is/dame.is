@@ -51,6 +51,7 @@ import { pageJsonLd, jsonLdScript } from './og/jsonld.js';
 import { ME_DID, COLLECTIONS, BLOG_PUBLICATION, PORTFOLIO_PUBLICATION } from './src/config.js';
 import { nsidConfig } from './src/lib/verbRegistry.js';
 import { QUOTE_PARAM, quoteHref } from './src/lib/quote.js';
+import { builtInAtPath, demoImagePath, demoPath } from './src/lib/experiments.js';
 
 const ORIGIN = 'https://dame.is';
 
@@ -517,6 +518,12 @@ export default async function middleware(request) {
           stdDoc = rec.atUri;
           stdPub = rec.publication;
         }
+      } else if (sectionSeg === 'experimenting' && builtInAtPath(path)) {
+        // The address a built-in demo had before demos moved under /demo
+        // (/experimenting/nesting), and no experiment has taken it as its
+        // slug yet: a link to it was a link to the demo, so it still is.
+        // Temporary, since posting the experiment gives the address a page.
+        return Response.redirect(`${url.origin}${demoPath(builtInAtPath(path).name)}${url.search}`, 307);
       } else {
         // A record route whose record can't be fetched degrades to the
         // section's own card + title, so crawlers never see the generic home
@@ -570,6 +577,9 @@ export default async function middleware(request) {
       // the page's ordinary card behind it in the same way.
       if (metaPath === '/welcoming') ogParams.set('guestbook', '1');
       ogImage = `${ORIGIN}/api/og?${ogParams.toString()}`;
+      // A built-in demo is shared as a picture of itself, which its package
+      // ships (experiments/<name>/og.jpg) and the build serves.
+      if (onExperimentPage) ogImage = `${ORIGIN}${demoImagePath(builtInAtPath(path).name)}`;
       atUri = topLevelAtUri(path, pageContent?.atUri);
       // The explorer's sub-pages are anybody's repository, collection or
       // record: an unbounded set of thin pages, mostly about other people. The

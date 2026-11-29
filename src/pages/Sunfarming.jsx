@@ -1,4 +1,4 @@
-// /experimenting/sunfarming: a small game about building a solar farm.
+// /experimenting/sunfarming/demo: a small game about building a solar farm.
 //
 // An island on a grid, a village on it, and the sun going over. Put down
 // panels, wire them to the houses, keep the spare in batteries for the night,
@@ -22,7 +22,6 @@ import Sunfarming, { TITLE } from '@dame-is/sunfarming';
 import AtUriHead from '../components/AtUriHead.jsx';
 import { useExperimentForPage } from '../hooks/useExperimentForPage.js';
 import { useSunfarmingSocial } from '../hooks/useSunfarmingSocial.js';
-import { rkeyFromAtUri } from '../lib/atproto.js';
 import {
   EXPERIMENTING_PATH,
   SUNFARMING_PATH,
@@ -41,7 +40,7 @@ export default function SunfarmingPage() {
   const record = useExperimentForPage(SUNFARMING_PATH);
   const navigate = useNavigate();
   const out = record
-    ? experimentPath(rkeyFromAtUri(record.uri))
+    ? experimentPath(record)
     : EXPERIMENTING_PATH;
   const exit = useCallback(() => navigate(out), [navigate, out]);
 

@@ -787,27 +787,56 @@ describe('pages with no record behind them', () => {
 
   it('serves an experiment built into the site as a page rather than 404ing it as a record', async () => {
     worldFetch();
-    const page = await html('/experimenting/culturing');
+    const page = await html('/experimenting/culturing/demo');
     expect(page.res.status).toBe(200);
     expect(page.body).toContain('<title>Culturing — dame.is experimenting</title>');
     expect(page.body).not.toContain('content="noindex"');
-    // Its own card, not the bench's and not the site-wide default.
-    const image = page.body.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
-    const params = new URL(image.replace(/&amp;/g, '&')).searchParams;
-    expect(params.get('page')).toBe('/experimenting/culturing');
+    // A picture of itself, which its package ships and the build serves.
+    expect(metaContent(page.body, 'property', 'og:image')).toBe(
+      'https://dame.is/data/experiments/culturing.jpg',
+    );
     // The address it had before it was an experiment is no page at all.
     expect((await html('/culturing')).res.status).toBe(404);
   });
 
   it('does the same for an experiment that is a package of its own', async () => {
     worldFetch();
-    const page = await html('/experimenting/sunfarming');
+    const page = await html('/experimenting/sunfarming/demo');
     expect(page.res.status).toBe(200);
     expect(page.body).toContain('<title>Sunfarming — dame.is experimenting</title>');
     expect(page.body).not.toContain('content="noindex"');
-    const image = page.body.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
-    const params = new URL(image.replace(/&amp;/g, '&')).searchParams;
-    expect(params.get('page')).toBe('/experimenting/sunfarming');
+    expect(metaContent(page.body, 'property', 'og:image')).toBe(
+      'https://dame.is/data/experiments/sunfarming.jpg',
+    );
+  });
+
+  it('sends the demo’s old address on to the demo until an experiment takes it', async () => {
+    worldFetch({ snapshots: { experimenting: { experiments: [] } } });
+    const res = await get('/experimenting/nesting?view=zoom', { accept: HTML_ACCEPT });
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')).pathname).toBe('/experimenting/nesting/demo');
+    expect(new URL(res.headers.get('location')).search).toBe('?view=zoom');
+    // Once a record points at the demo, the address is that experiment's page.
+    worldFetch({
+      snapshots: {
+        experimenting: {
+          experiments: [
+            {
+              uri: `at://${ME_DID}/is.dame.experiment/3nest`,
+              cid: 'c',
+              value: {
+                title: 'Nesting',
+                url: 'https://dame.is/experimenting/nesting/demo',
+                createdAt: '2026-11-29T00:00:00.000Z',
+              },
+            },
+          ],
+        },
+      },
+    });
+    const page = await html('/experimenting/nesting');
+    expect(page.res.status).toBe(200);
+    expect(page.body).toContain('<title>Nesting — dame.is</title>');
   });
 
   it('draws the guestbook as its signers, with the page’s plain card behind it', async () => {

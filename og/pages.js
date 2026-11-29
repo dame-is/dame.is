@@ -83,28 +83,28 @@ export const PAGES = {
   // An experiment built into the site (experiments/culturing): a bench of simulated
   // petri dishes. The page is not a record; the experiment that points at it
   // is, and the chip names that.
-  '/experimenting/culturing': {
+  '/experimenting/culturing/demo': {
     label: 'experimenting',
     title: 'Culturing — dame.is experimenting',
     desc: 'A workbench of simulated petri dishes: pour a medium, add cultures, and watch biofilms wrinkle, branch, swarm and stain the agar. Not science, but modelled on how real plates look and grow.',
     nsid: 'is.dame.experiment',
   },
   // The second (experiments/sunfarming): a small 3D game about a solar farm.
-  '/experimenting/sunfarming': {
+  '/experimenting/sunfarming/demo': {
     label: 'experimenting',
     title: 'Sunfarming — dame.is experimenting',
     desc: 'A small cel-shaded game: take an island off its diesel generator with solar panels, batteries and wind, mind the shade, and watch the village grow until the generator falls silent.',
     nsid: 'is.dame.experiment',
   },
   // The third (experiments/atmospheric-workbench): a sky on a bench.
-  '/experimenting/atmospheric-workbench': {
+  '/experimenting/atmospheric-workbench/demo': {
     label: 'experimenting',
     title: 'Atmospheric workbench — dame.is experimenting',
     desc: 'A sky on a bench: shape a cloud on a turntable, put ice crystals in the air and see which halos they make of the sun, and send light through a prism, a crystal and a raindrop. Every halo is traced a ray at a time.',
     nsid: 'is.dame.experiment',
   },
   // The fourth (experiments/nesting): a diagram of scales, in three dimensions.
-  '/experimenting/nesting': {
+  '/experimenting/nesting/demo': {
     label: 'experimenting',
     title: 'Nesting — dame.is experimenting',
     desc: 'A diagram of what is inside what, from the multiverse down to strings and three question marks. Turn the diagram around, or zoom through every level of it, from a foam of universes down into a person, a cell and an atom.',

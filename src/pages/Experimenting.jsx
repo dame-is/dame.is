@@ -1,49 +1,43 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageShell from '../components/PageShell.jsx';
-import Time from '../components/Time.jsx';
-import SectionHead from '../components/SectionHead.jsx';
-import { FlatLedgerSkeleton } from '../components/Skeleton.jsx';
-import { ReactionBar } from '../components/ExperimentReactions.jsx';
-import OutArrow from '../components/OutArrow.jsx';
+import FlatLedger from '../components/FlatLedger.jsx';
+import SectionViewSwitch from '../components/SectionViewSwitch.jsx';
+import { CreatingPlatesSkeleton, FlatLedgerSkeleton } from '../components/Skeleton.jsx';
 import { useLiveFeed } from '../hooks/useLiveFeed.js';
 import { usePageContent } from '../hooks/usePageContent.js';
-import { useExperimentReactions } from '../hooks/useExperimentReactions.js';
-import { rkeyFromAtUri } from '../lib/atproto.js';
+import { useSectionView } from '../hooks/useSectionView.js';
+import { useAtprotoSession } from '../hooks/useAtprotoSession.jsx';
+import { useExperimentPicture } from '../hooks/useExperimentPicture.js';
 import { smartenText } from '../lib/smartPunctuation.js';
+import { formatYear } from '../lib/time.js';
 import {
   experimentDate,
-  experimentFacts,
-  experimentImage,
-  experimentLink,
-  experimentNumbers,
+  experimentKind,
   experimentPath,
   experimentStatus,
-  hasWriteUp,
   isDraftExperiment,
   listExperiments,
 } from '../lib/experiments.js';
 import { fetchExperimentRecords } from '../lib/experimentReactions.js';
 import { ME_DID, EXPERIMENT_NSID } from '../config.js';
 import '../components/Feed.css';
+import './Creating.css';
 import './Experimenting.css';
 
 /** Where the owner writes a new one: the admin's editor for the collection. */
 const NEW_EXPERIMENT_HREF = `/admin?c=${encodeURIComponent(EXPERIMENT_NSID)}&mode=new`;
 
 /**
- * The bench: quick prototypes and concepts, newest first, each with the
- * question it is asking and the three answers a visitor can give.
+ * The bench: quick prototypes and concepts, newest first, in the same two
+ * views as the portfolio. Plates are a picture of each with its kind, year
+ * and title; the index is the ledger, a title a line. Either leads to the
+ * experiment's own page, which has the description, the way to the demo and
+ * the reactions.
  *
- * An experiment is an `is.dame.experiment` record on my repo. It is posted to
- * find out what people make of it before any more gets built, so each entry
- * carries its own reactions, and a visitor can leave theirs from here without
- * opening it: the tally and the way to add to it are the same row of buttons
- * (ReactionBar). The reactions are records on the reactors' own PDSes,
- * gathered from backlinks; see lib/experimentReactions.js.
- *
- * The page paints from the build's snapshot and confirms against the PDS, as
- * the other record-backed pages do.
+ * An experiment is an `is.dame.experiment` record on my repo. The page paints
+ * from the build's snapshot and confirms against the PDS, as the other
+ * record-backed pages do.
  */
 export default function Experimenting() {
   const { title, intro } = usePageContent('experimenting');
@@ -55,29 +49,19 @@ export default function Experimenting() {
     mapItems: (data) => (Array.isArray(data?.experiments) ? data.experiments : null),
   });
 
-  const reactions = useExperimentReactions(
-    // Drafts are the owner's to see, and nobody's to react to.
-    useMemo(() => listExperiments(records), [records]),
-  );
-  const { isOwner } = reactions;
+  // The owner sees their drafts here, and the way in to write another.
+  const { did, restore } = useAtprotoSession();
+  useEffect(() => {
+    restore();
+  }, [restore]);
+  const isOwner = did === ME_DID;
   const list = useMemo(
     () => listExperiments(records, { includeDrafts: isOwner }),
     [records, isOwner],
   );
-  const numbers = useMemo(() => experimentNumbers(records), [records]);
 
-  // Back from a sign-in with a reaction just written: bring the experiment it
-  // was for into view, since the page reloaded at the top.
-  const returned = useRef(null);
-  useEffect(() => {
-    const uri = reactions.returnedFor;
-    if (!uri || returned.current === uri) return;
-    returned.current = uri;
-    document
-      .getElementById(`experiment-${rkeyFromAtUri(uri)}`)
-      ?.scrollIntoView({ block: 'center' });
-  }, [reactions.returnedFor]);
-
+  const [view, setView] = useSectionView('experimenting', 'plates');
+  const ledger = view === 'index';
   const loading = status === 'loading';
 
   return (
@@ -95,8 +79,13 @@ export default function Experimenting() {
           <span className="gutter">Only you can see this.</span>
         </p>
       )}
+      <SectionViewSwitch view={view} onChange={setView} label="View the experiments as" />
       {loading ? (
-        <FlatLedgerSkeleton rows={4} timeWidth="5rem" label="Loading the experiments" />
+        ledger ? (
+          <FlatLedgerSkeleton rows={4} kinded timeWidth="2.5rem" label="Loading the experiments" />
+        ) : (
+          <CreatingPlatesSkeleton cells={4} />
+        )
       ) : status === 'error' ? (
         // Neither the snapshot nor the PDS answered. That is not an empty
         // bench, and saying so would tell a reader it was.
@@ -113,121 +102,93 @@ export default function Experimenting() {
             Nothing on the bench yet. The first experiment will land here.
           </p>
         </div>
+      ) : ledger ? (
+        // The index: the ledger with the year as its folio, printed once per
+        // run with a dotted leader down to the run's last experiment, as the
+        // portfolio's index does.
+        <FlatLedger
+          rows={list.map((r, i) => {
+            const year = yearOf(r);
+            const prev = i > 0 ? yearOf(list[i - 1]) : null;
+            return {
+              key: r.uri,
+              href: experimentPath(r),
+              title: smartenText(r.value.title),
+              kind: experimentKind(r.value) || null,
+              secondary: isDraftExperiment(r.value) ? 'draft' : null,
+              time: year ? String(year) : null,
+              runCont: year != null && year === prev,
+              nsid: EXPERIMENT_NSID,
+              atUri: r.uri,
+              cid: r.cid || null,
+            };
+          })}
+        />
       ) : (
-        <section className="experiment-bench" aria-labelledby="experiment-bench-h">
-          <SectionHead
-            id="experiment-bench-h"
-            title="On the bench"
-            meta={`${numbers.size.toLocaleString('en-US')}, newest first`}
-          />
-          <ul className="experiment-list reveal-stagger">
-            {list.map((record) => (
-              <ExperimentEntry
-                key={record.uri}
-                record={record}
-                number={numbers.get(record.uri) ?? null}
-                view={reactions.viewFor(record)}
-                reactions={reactions}
-              />
-            ))}
-          </ul>
-        </section>
+        <ul className="creating-plates reveal-stagger">
+          {list.map((r) => (
+            <ExperimentPlate key={r.uri} record={r} />
+          ))}
+        </ul>
       )}
     </PageShell>
   );
 }
 
-/**
- * One experiment on the bench: its number and date in the margin, then the
- * title, the pitch, the picture if it has one, where to try it, and the ask.
- * Everything a visitor needs to have an opinion, without a click; the title
- * and the picture lead to its own page, where the write-up and everyone's
- * reactions are.
- */
-function ExperimentEntry({ record, number, view, reactions }) {
-  const v = record.value;
-  const rkey = rkeyFromAtUri(record.uri);
-  const href = experimentPath(rkey);
-  const date = experimentDate(record);
-  const image = experimentImage(v);
-  const link = experimentLink(v);
-  const status = experimentStatus(v);
-  const draft = isDraftExperiment(v);
-  const facts = experimentFacts(record);
-  const title = smartenText(v.title);
+/** The year it was posted, the bench's folio, as the portfolio's is. */
+function yearOf(record) {
+  const y = Number(formatYear(experimentDate(record)));
+  return y || null;
+}
 
+/**
+ * One experiment as a plate, the way the portfolio draws a work: its picture
+ * cut to 4:3, then "prototype · 2026" and the title. With no picture, or one
+ * that won't load, a title page stands in. A status other than open, and a
+ * draft (only the owner sees those), join the kind line.
+ */
+function ExperimentPlate({ record }) {
+  const v = record.value;
+  const picture = useExperimentPicture(v);
+  const [broken, setBroken] = useState(false);
+  const title = smartenText(v.title);
+  const kind = experimentKind(v);
+  const year = yearOf(record);
+  const status = experimentStatus(v);
+  const line = [
+    kind,
+    status.key !== 'open' ? status.label.toLowerCase() : null,
+    isDraftExperiment(v) ? 'draft' : null,
+    year,
+  ].filter(Boolean);
   return (
     <li
-      id={`experiment-${rkey}`}
-      className={`experiment-entry${draft ? ' is-draft' : ''}`}
+      className="creating-plate"
       data-nsid={EXPERIMENT_NSID}
       data-atproto=""
       data-at-uri={record.uri}
     >
-      <div className="experiment-entry-margin">
-        {number != null && (
-          <span className="experiment-number">
-            <span className="visually-hidden">Experiment </span>
-            {number}
-          </span>
+      <Link to={experimentPath(record)} className="creating-plate-link">
+        {picture && !broken ? (
+          <img
+            className="creating-plate-cover"
+            src={picture.url}
+            alt={picture.alt}
+            loading="lazy"
+            onError={() => setBroken(true)}
+          />
+        ) : (
+          <div className="creating-plate-title-page" aria-hidden="true">
+            <span className="creating-plate-tp-kind">{kind}</span>
+            <span className="creating-plate-tp-title">{title}</span>
+            <span className="creating-plate-tp-year">{year}</span>
+          </div>
         )}
-        {date && (
-          <span className="experiment-date">
-            <Time value={date} variant="dateShort" />
-          </span>
-        )}
-      </div>
-      <div className="experiment-entry-body">
-        <p className="experiment-facts">
-          {facts.map((fact) => (
-            <span key={fact} className="small-caps">
-              {fact}
-            </span>
-          ))}
-          {status.key !== 'open' && <span className="tag">{status.label}</span>}
-          {draft && <span className="tag tag--danger">draft</span>}
-        </p>
-        <h2 className="experiment-title">
-          <Link to={href}>{title}</Link>
-        </h2>
-        {v.pitch && <p className="experiment-pitch">{smartenText(v.pitch)}</p>}
-        {image && (
-          <Link to={href} className="experiment-figure" tabIndex={-1} aria-hidden="true">
-            <img src={image.url} alt="" loading="lazy" />
-          </Link>
-        )}
-        {(link || hasWriteUp(v)) && (
-          <p className="experiment-links">
-            {link &&
-              (link.local ? (
-                // A page of this site: it opens here, and isn't "at" anywhere.
-                <Link to={link.path}>
-                  Try it <span aria-hidden="true">→</span>
-                </Link>
-              ) : (
-                <a href={link.href} target="_blank" rel="noreferrer noopener">
-                  Try it at {link.host} <OutArrow />
-                </a>
-              ))}
-            {hasWriteUp(v) && (
-              <Link to={href}>
-                Read the write-up <span aria-hidden="true">→</span>
-              </Link>
-            )}
-          </p>
-        )}
-        {!draft && (
-          <ReactionBar record={record} view={view} reactions={reactions} compact detailHref={href} />
-        )}
-        {!draft && view.tally.total > 0 && (
-          <p className="experiment-entry-more">
-            <Link to={`${href}#reactions`}>
-              See {view.tally.total === 1 ? 'the reaction' : `all ${view.tally.total} reactions`}{' '}
-              <span aria-hidden="true">→</span>
-            </Link>
-          </p>
-        )}
-      </div>
+        <span className="creating-plate-caption">
+          <span className="creating-plate-kind">{line.join(' · ')}</span>
+          <span className="creating-plate-title">{title}</span>
+        </span>
+      </Link>
     </li>
   );
 }

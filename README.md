@@ -214,13 +214,32 @@ that should be found. A shared link still unfurls.
 
 `/experimenting` is the bench: quick prototypes and half-formed concepts, put
 up before they are finished to find out what people make of them. Each one is
-an `is.dame.experiment` record (a title, a pitch, and whatever there is to show
-so far: a picture, a link to try, a longer write-up) with a page of its own at
-`/experimenting/{rkey}`.
+an `is.dame.experiment` record (a title, a description, and whatever there is
+to show so far: a picture, a link to try, a longer write-up) with a page of
+its own at `/experimenting/{slug}`.
 
-Under each is the ask and three answers, **More of this**, **Curious** and
-**Not for me**, as buttons that carry their own counts, so the tally and the
-way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
+The bench has the portfolio's two views and the same switch: **plates**, a
+picture of each with its kind, year and title, and **index**, the ledger, a
+title a line. Either leads to the experiment's own page.
+
+The slug is a field of the record, edited in the admin like the title. Left
+blank, it is made from the title on save. The record key can't be the address,
+because every reaction points at the record by its key and renaming a record
+means a new key, so the slug changes instead and the old
+`/experimenting/{rkey}` address forwards to it. An experiment whose link is a
+built-in demo answers to the demo's name until it is given a slug.
+
+The picture is the record's choice (`imageFrom`): the demo's share image (the
+og:image of the page its link leads to; a built-in demo ships its own), a
+picture uploaded to the record, or none. Left unset, it is the upload when
+there is one and the demo's otherwise. A demo hosted elsewhere has its
+og:image read off its page through `/api/unfurl` when the bench or the page
+is opened.
+
+On the experiment's page are the description, the picture, a button to the
+demo, the write-up, and then the ask and three answers, **More of this**,
+**Curious** and **Not for me**, as buttons that carry their own counts, so the
+tally and the way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
 record on the reactor's own PDS, signed with any atproto account, with an
 optional note; one per person per experiment, and theirs to change or take
 back. They are read from backlinks (Constellation → Slingshot → AppView), the
@@ -234,11 +253,13 @@ takes reactions, `pursuing` and `shelved` close them and say how it came out.
 A `draft` is the owner's alone. The page's own title and intro are its
 `is.dame.page/experimenting` record, like every page's.
 
-An experiment's `url` can be anywhere. One that is built into this site lives
-under the bench, as [`/experimenting/culturing`](#culturing),
-[`/experimenting/sunfarming`](#sunfarming),
-[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) and
-[`/experimenting/nesting`](#nesting) do. It opens full screen, with none of
+An experiment's `url` can be anywhere. A demo that is built into this site
+runs under its experiment's page, at `/experimenting/{name}/demo`, as
+[Culturing](#culturing), [Sunfarming](#sunfarming), the
+[atmospheric workbench](#atmospheric-workbench) and [Nesting](#nesting) do.
+(Until 2026-11-29 the demos were at `/experimenting/{name}`. That address is
+now the experiment's page, and forwards to the demo while no experiment has
+taken it.) A demo opens full screen, with none of
 the site's interface round it, and is designed for a phone first
 ([`experiments/CLAUDE.md`](experiments/CLAUDE.md) is that guidance; the
 atmospheric workbench predates it and sits in a page). A built-in experiment is a
@@ -246,6 +267,11 @@ project of its own in [`experiments/`](experiments/), with its own
 `package.json`, dependencies and standalone build, which the site only imports;
 [`experiments/README.md`](experiments/README.md) is how that works, how to add
 one, and how to take one out into a repository of its own.
+
+Each built-in demo ships a share image, `og.jpg` (1200×630) in its package.
+The build serves it at `/data/experiments/{name}.jpg`, the edge names it as the
+demo page's og:image, and it is the picture the experiment's record shows when
+it takes the demo's.
 
 The whole design, including sign-in scopes and moderation, is in
 [`lexicons/EXPERIMENTING.md`](lexicons/EXPERIMENTING.md);
@@ -311,7 +337,7 @@ when the cheap signature says something actually changed.
 
 ## Culturing
 
-`/experimenting/culturing` is a workbench of petri dishes that aren't real:
+`/experimenting/culturing/demo` is a workbench of petri dishes that aren't real:
 pour a medium, put cultures on it, add a disc or a drop of dye, and leave it
 in the incubator. Nothing on it is science, and everything on it is modelled
 on how real colonies and biofilms look and grow; the bench says which parts
@@ -346,7 +372,7 @@ would have to travel with it if it left.
 
 ## Sunfarming
 
-`/experimenting/sunfarming` is a small game. Each island starts on a diesel
+`/experimenting/sunfarming/demo` is a small game. Each island starts on a diesel
 generator; put down solar panels where the shade allows, keep the spare in
 batteries, add wind for the night, and the village grows at dawn after a well
 powered day, its homes moving up through three tiers that each want power at
@@ -396,7 +422,7 @@ is in the page.
 
 ## Atmospheric workbench
 
-`/experimenting/atmospheric-workbench` is a sky on a bench, with three benches
+`/experimenting/atmospheric-workbench/demo` is a sky on a bench, with three benches
 sharing one stage. On **Clouds** there is a sky to look round and a turntable
 to reshape one cloud on. On **Halos and bows** there are ice crystals in the
 air, and the halos they make of the sun are traced a ray at a time: nothing is
@@ -425,7 +451,7 @@ kit, and borrows that through one file
 
 ## Nesting
 
-`/experimenting/nesting` is a diagram of what is inside what: twenty-eight
+`/experimenting/nesting/demo` is a diagram of what is inside what: twenty-eight
 levels from Multiverse down to Strings and three question marks, drawn on
 paper as three triangles of circles. It has two views. In **Diagram** each
 triangle is a tetrahedron that can be turned and tilted, and a level can be

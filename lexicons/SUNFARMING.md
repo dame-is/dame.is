@@ -1,7 +1,7 @@
 # Sunfarming results
 
 [Sunfarming](../experiments/sunfarming/) is a small game at
-`/experimenting/sunfarming`. A player who gets an island off its diesel
+`/experimenting/sunfarming/demo`. A player who gets an island off its diesel
 generator can post how many days it took, and each island has a board of
 everyone's results. Like the [guestbook](GUESTBOOK.md) and the
 [reactions](EXPERIMENTING.md), no central database holds them: a result lives

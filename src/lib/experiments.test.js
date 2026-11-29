@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERIC_WORKBENCH_PATH,
@@ -10,10 +12,14 @@ import {
   experimentDate,
   experimentFacts,
   experimentForPage,
-  experimentImage,
+  BUILT_IN_EXPERIMENTS,
+  cleanSlug,
+  demoImagePath,
   experimentLink,
   experimentNumbers,
   experimentPath,
+  experimentPicture,
+  experimentSlug,
   experimentStatus,
   experimentUri,
   findExperiment,
@@ -56,10 +62,41 @@ function reaction(did, verdict, createdAt, extra = {}) {
 }
 
 describe('addresses', () => {
-  it('puts an experiment at /experimenting/{rkey} and on my repo', () => {
+  it('puts an experiment at /experimenting/{slug} and on my repo', () => {
     expect(experimentPath('3abc')).toBe('/experimenting/3abc');
     expect(experimentPath('')).toBe('/experimenting');
+    expect(experimentPath(experiment('3abc', { title: 'T', slug: 'nesting' }))).toBe(
+      '/experimenting/nesting',
+    );
     expect(experimentUri('3abc')).toBe(`at://${ME_DID}/is.dame.experiment/3abc`);
+  });
+
+  it('answers to its slug, else its built-in demo’s name, else its record key', () => {
+    expect(experimentSlug(experiment('3abc', { title: 'T', slug: 'my-thing' }))).toBe('my-thing');
+    expect(
+      experimentSlug(
+        experiment('3abc', { title: 'T', url: 'https://dame.is/experimenting/culturing/demo' }),
+      ),
+    ).toBe('culturing');
+    // A link written before the demos moved under /demo names the same demo.
+    expect(
+      experimentSlug(experiment('3abc', { title: 'T', url: 'https://dame.is/experimenting/nesting' })),
+    ).toBe('nesting');
+    expect(experimentSlug(experiment('3abc', { title: 'T', url: 'https://example.com/' }))).toBe(
+      '3abc',
+    );
+    // A slug that folds to nothing is no slug.
+    expect(experimentSlug(experiment('3abc', { title: 'T', slug: ' -- ' }))).toBe('3abc');
+  });
+
+  it('folds whatever is typed into an address', () => {
+    expect(cleanSlug('Nesting, take 2')).toBe('nesting-take-2');
+    expect(cleanSlug('  Atmospheric   Workbench ')).toBe('atmospheric-workbench');
+    expect(cleanSlug('Café’s sky')).toBe('cafes-sky');
+    expect(cleanSlug('already-fine')).toBe('already-fine');
+    expect(cleanSlug('')).toBe('');
+    expect(cleanSlug(null)).toBe('');
+    expect(cleanSlug('x'.repeat(100))).toHaveLength(80);
   });
 });
 
@@ -95,8 +132,11 @@ describe('listExperiments', () => {
     expect(records.map((r) => r.uri)).toEqual(before);
   });
 
-  it('finds one by record key, and a draft only when asked', () => {
+  it('finds one by slug or by record key, and a draft only when asked', () => {
     expect(findExperiment(records, 'new')?.value.title).toBe('New');
+    const slugged = [...records, experiment('3zzz', { title: 'Slugged', slug: 'a-slug' })];
+    expect(findExperiment(slugged, 'a-slug')?.value.title).toBe('Slugged');
+    expect(findExperiment(slugged, '3zzz')?.value.title).toBe('Slugged');
     expect(findExperiment(records, 'draft')).toBeNull();
     expect(findExperiment(records, 'draft', { includeDrafts: true })?.value.title).toBe('Draft');
     expect(findExperiment(records, 'nope')).toBeNull();
@@ -144,14 +184,17 @@ describe('reading an experiment', () => {
   it('knows a link to this site from one that leaves it', () => {
     // The site's own host, with or without www: a page here, at its path.
     for (const url of [
+      'https://dame.is/experimenting/culturing/demo?plate=abc#top',
+      'https://www.dame.is/experimenting/culturing/demo?plate=abc#top',
+      // The demo's address from before demos moved under /demo is the demo.
       'https://dame.is/experimenting/culturing?plate=abc#top',
-      'https://www.dame.is/experimenting/culturing?plate=abc#top',
     ]) {
       const link = experimentLink({ url });
       expect(link.local).toBe(true);
-      expect(link.path).toBe('/experimenting/culturing?plate=abc#top');
+      expect(link.path).toBe('/experimenting/culturing/demo?plate=abc#top');
       expect(link.host).toBe('dame.is');
     }
+    expect(experimentLink({ url: 'https://dame.is/blogging/x' }).path).toBe('/blogging/x');
     // Wherever the page is being read (a preview deployment, a dev server)
     // is here too.
     const preview = experimentLink(
@@ -159,7 +202,7 @@ describe('reading an experiment', () => {
       { here: 'dame-is-git-x.vercel.app' },
     );
     expect(preview.local).toBe(true);
-    expect(preview.path).toBe('/experimenting/culturing');
+    expect(preview.path).toBe('/experimenting/culturing/demo');
     // Anywhere else leaves, and has no path on this site.
     for (const url of ['https://example.com/', 'https://notdame.is/x', 'https://dame.is.example.com/x']) {
       const link = experimentLink({ url }, { here: 'dame.is' });
@@ -168,12 +211,33 @@ describe('reading an experiment', () => {
     }
   });
 
-  it('shows a picture only once its blob has an address', () => {
-    expect(experimentImage({ image: { ref: { $link: 'bafk' } } })).toBeNull();
-    expect(experimentImage({ image: { _url: 'https://pds/blob' }, imageAlt: ' A sketch ' })).toEqual({
+  it('shows an uploaded picture only once its blob has an address', () => {
+    const upload = (value) => experimentPicture({ imageFrom: 'upload', ...value });
+    expect(upload({ image: { ref: { $link: 'bafk' } } })).toBeNull();
+    expect(upload({ image: { _url: 'https://pds/blob' }, imageAlt: ' A sketch ' })).toEqual({
       url: 'https://pds/blob',
       alt: 'A sketch',
     });
+  });
+
+  it('takes the picture from where the record says, or the upload, or the demo', () => {
+    const image = { _url: 'https://pds/blob' };
+    const builtIn = 'https://dame.is/experimenting/nesting/demo';
+    const elsewhere = 'https://example.com/try';
+    // A built-in demo's share image is a file of this site.
+    expect(experimentPicture({ url: builtIn })).toEqual({ url: demoImagePath('nesting'), alt: '' });
+    expect(experimentPicture({ imageFrom: 'demo', url: builtIn, image })?.url).toBe(
+      '/data/experiments/nesting.jpg',
+    );
+    // Anyone else's has to be read off their page.
+    expect(experimentPicture({ url: elsewhere })).toEqual({ url: null, alt: '', lookup: elsewhere });
+    // Unset: the upload when there is one.
+    expect(experimentPicture({ url: builtIn, image })?.url).toBe('https://pds/blob');
+    // Or nothing, when it says so, or when there is nothing to take one from.
+    expect(experimentPicture({ imageFrom: 'none', url: builtIn, image })).toBeNull();
+    expect(experimentPicture({ imageFrom: 'upload', url: builtIn })).toBeNull();
+    expect(experimentPicture({})).toBeNull();
+    expect(experimentPicture({ url: 'https://dame.is/blogging/x' })).toBeNull();
   });
 
   it('tells a write-up from the empty shell the block editor leaves', () => {
@@ -310,35 +374,45 @@ describe('a reaction waiting on a sign-in', () => {
 });
 
 describe('an experiment that is a page of this site', () => {
-  it('sits under the bench, where a record key would be', () => {
-    expect(CULTURING_PATH).toBe('/experimenting/culturing');
-    expect(isExperimentPagePath('/experimenting/culturing')).toBe(true);
-    expect(isExperimentPagePath('/experimenting/culturing/')).toBe(true);
+  it('runs its demo under its own page, at /demo', () => {
+    expect(CULTURING_PATH).toBe('/experimenting/culturing/demo');
+    expect(isExperimentPagePath('/experimenting/culturing/demo')).toBe(true);
+    expect(isExperimentPagePath('/experimenting/culturing/demo/')).toBe(true);
+    // Where the demo used to be is the experiment's own page now.
+    expect(isExperimentPagePath('/experimenting/culturing')).toBe(false);
     expect(isExperimentPagePath('/experimenting')).toBe(false);
     expect(isExperimentPagePath('/experimenting/3mz4bbmjphc2l')).toBe(false);
     expect(isExperimentPagePath('/culturing')).toBe(false);
     expect(isExperimentPagePath(null)).toBe(false);
-    // The second one, which is a package of its own (experiments/sunfarming).
-    expect(SUNFARMING_PATH).toBe('/experimenting/sunfarming');
-    expect(isExperimentPagePath('/experimenting/sunfarming')).toBe(true);
-    expect(isExperimentPagePath('/sunfarming')).toBe(false);
-    // And the third (experiments/atmospheric-workbench).
-    expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench');
-    expect(isExperimentPagePath('/experimenting/atmospheric-workbench')).toBe(true);
-    // And the fourth (experiments/nesting).
-    expect(NESTING_PATH).toBe('/experimenting/nesting');
-    expect(isExperimentPagePath('/experimenting/nesting')).toBe(true);
+    expect(SUNFARMING_PATH).toBe('/experimenting/sunfarming/demo');
+    expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench/demo');
+    expect(NESTING_PATH).toBe('/experimenting/nesting/demo');
+    expect(EXPERIMENT_PAGE_PATHS).toEqual([
+      CULTURING_PATH,
+      SUNFARMING_PATH,
+      ATMOSPHERIC_WORKBENCH_PATH,
+      NESTING_PATH,
+    ]);
+  });
+
+  it('ships a share image, which its package offers by name', () => {
+    const require = createRequire(import.meta.url);
+    for (const { name } of BUILT_IN_EXPERIMENTS) {
+      const file = require.resolve(`@dame-is/${name}/og.jpg`);
+      expect(existsSync(file)).toBe(true);
+    }
   });
 
   it('takes the whole window, all but the one that predates that', () => {
-    expect(isImmersiveExperimentPath('/experimenting/sunfarming')).toBe(true);
-    expect(isImmersiveExperimentPath('/experimenting/sunfarming/')).toBe(true);
-    expect(isImmersiveExperimentPath('/experimenting/culturing')).toBe(true);
-    expect(isImmersiveExperimentPath('/experimenting/nesting')).toBe(true);
-    // The bench, a record's page and the atmospheric workbench all keep the
-    // site round them.
+    expect(isImmersiveExperimentPath('/experimenting/sunfarming/demo')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/sunfarming/demo/')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/culturing/demo')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/nesting/demo')).toBe(true);
+    // The bench, an experiment's own page and the atmospheric workbench all
+    // keep the site round them.
     expect(isImmersiveExperimentPath('/experimenting')).toBe(false);
-    expect(isImmersiveExperimentPath('/experimenting/atmospheric-workbench')).toBe(false);
+    expect(isImmersiveExperimentPath('/experimenting/nesting')).toBe(false);
+    expect(isImmersiveExperimentPath('/experimenting/atmospheric-workbench/demo')).toBe(false);
     expect(isImmersiveExperimentPath('/experimenting/3mz4bbmjphc2l')).toBe(false);
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/more')).toBe(false);
     expect(isImmersiveExperimentPath(null)).toBe(false);
@@ -360,6 +434,8 @@ describe('an experiment that is a page of this site', () => {
       expect(PAGES[path]?.desc).toBeTruthy();
     }
     expect(isRecordRoute('/experimenting/3mz4bbmjphc2l')).toBe(true);
+    // The experiment's own page, at the address the demo had before /demo.
+    expect(isRecordRoute('/experimenting/culturing')).toBe(true);
     // The address it had before it was an experiment is gone.
     expect(matchRoute('/culturing')).toBeNull();
   });
@@ -367,14 +443,16 @@ describe('an experiment that is a page of this site', () => {
   it('finds the record whose "Try it" leads to it, whatever host it was written with', () => {
     const records = [
       experiment('3aaa', { title: 'Elsewhere', url: 'https://example.com/experimenting/other' }),
-      experiment('3bbb', { title: 'Culturing', url: 'https://dame.is/experimenting/culturing' }),
+      experiment('3bbb', { title: 'Culturing', url: 'https://dame.is/experimenting/culturing/demo' }),
     ];
     expect(experimentForPage(records, CULTURING_PATH)?.uri).toBe(uri('3bbb'));
-    // A preview deployment's address, a trailing slash, a query: the same page.
+    // A preview deployment's address, a trailing slash, a query, the address
+    // from before /demo: the same page.
     for (const url of [
-      'https://dame-is-git-branch.vercel.app/experimenting/culturing',
-      'https://dame.is/experimenting/culturing/',
-      'https://dame.is/experimenting/culturing?plate=abc',
+      'https://dame-is-git-branch.vercel.app/experimenting/culturing/demo',
+      'https://dame.is/experimenting/culturing/demo/',
+      'https://dame.is/experimenting/culturing/demo?plate=abc',
+      'https://dame.is/experimenting/culturing',
     ]) {
       expect(experimentForPage([experiment('3ccc', { title: 'C', url })], CULTURING_PATH)?.uri).toBe(
         uri('3ccc'),
