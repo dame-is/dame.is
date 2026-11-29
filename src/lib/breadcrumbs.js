@@ -41,6 +41,7 @@ export const DECLARED_ROUTES = [
   '/creating/:slug/:piece',
   '/curating',
   '/curating/:slug',
+  '/curating/:slug/:block',
   '/available',
   '/available/:slug',
   '/for-hire',

@@ -603,6 +603,45 @@ describe('record pages', () => {
   });
 });
 
+describe('one block of a curating gallery', () => {
+  const gallery = { slug: 'weird-dog-photos-only', arenaSlug: 'weird-dog-photos-only', title: 'weird dog photos only', blockCount: 223 };
+  const block = {
+    id: 21877625,
+    type: 'image',
+    title: 'Dougie Wallace',
+    alt: 'Dougie Wallace',
+    large: 'https://images.are.na/large/21877625',
+    thumb: { src: 'https://images.are.na/small/21877625' },
+    width: 1235,
+    height: 927,
+    connectedAt: '2024-11-03T14:06:14Z',
+  };
+  const snapshots = { 'curating-weird-dog-photos-only': { gallery, blocks: [block] } };
+
+  it('gives a block its own title and card, and keeps it out of an index', async () => {
+    worldFetch({ snapshots });
+    const { res, body } = await html('/curating/weird-dog-photos-only/21877625');
+    expect(res.status).toBe(200);
+    expect(body).toContain('<title>Dougie Wallace — dame.is</title>');
+    expect(metaContent(body, 'name', 'description')).toBe('One of 223 blocks in weird dog photos only.');
+    expect(metaContent(body, 'property', 'og:image')).toBe(
+      'https://dame.is/api/og?gallery=weird-dog-photos-only&amp;block=21877625',
+    );
+    expect(metaContent(body, 'property', 'og:image:alt')).toBe('Dougie Wallace, from weird dog photos only');
+    expect(body).toContain('<link rel="canonical" href="https://dame.is/curating/weird-dog-photos-only/21877625" />');
+    // Shareable, not indexed: the gallery is the page to be found.
+    expect(body).toContain('<meta name="robots" content="noindex" />');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+  });
+
+  it('404s a block the gallery doesn’t hold, and an address that isn’t a block', async () => {
+    worldFetch({ snapshots });
+    for (const p of ['/curating/weird-dog-photos-only/5', '/curating/weird-dog-photos-only/not-a-block']) {
+      expect((await get(p, { accept: HTML_ACCEPT })).status, p).toBe(404);
+    }
+  });
+});
+
 describe('a link to one passage of an essay', () => {
   const essay = () =>
     worldFetch({

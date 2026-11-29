@@ -283,3 +283,49 @@ describe('the curating board card', () => {
     expect(head.endsWith('…')).toBe(true);
   });
 });
+
+describe('the curating block card', () => {
+  const blockCard = (block, layout) =>
+    ogElement({ block, layout, pathname: '/curating', nsid: 'is.dame.arena.channel', folio: '12,259', theme: THEMES.light });
+  const portrait = { src: SRC, aspect: 1937 / 2560 };
+  const base = { type: 'image', name: '', gallery: 'weird dog photos only', connected: 'November 2, 2024' };
+
+  it('draws the picture whole in every layout but the bleed', () => {
+    for (const layout of ['a', 'b']) {
+      const [plate] = plates(blockCard({ ...base, image: portrait }, layout));
+      expect(plate.width / plate.height, layout).toBeCloseTo(1937 / 2560, 2);
+      expect(plate.left + plate.width, layout).toBeLessThanOrEqual(1110);
+    }
+  });
+
+  it('heads an unnamed picture with its board, and a named one with its name and board', () => {
+    // The headline wraps, so its lines are read together.
+    expect(texts(blockCard({ ...base, image: portrait }, 'a')).join(' ')).toContain('weird dog photos only');
+    const named = texts(blockCard({ ...base, name: 'Dougie Wallace', image: portrait }, 'a'));
+    expect(named).toContain('Dougie Wallace');
+    expect(named).toContain('weird dog photos only');
+  });
+
+  it('keeps the words when the picture didn’t come, whichever layout was asked for', () => {
+    for (const layout of ['a', 'b', 'c']) {
+      const words = texts(blockCard({ ...base, name: 'Dougie Wallace', image: null }, layout));
+      expect(words, layout).toContain('Dougie Wallace');
+    }
+  });
+
+  it('sets a text block’s words bare, credited with its board', () => {
+    const words = texts(blockCard({ ...base, type: 'text', text: 'misanthrope', image: null }));
+    expect(words).toContain('misanthrope');
+    expect(words.some((w) => w.includes('“'))).toBe(false);
+    expect(words).toContain('weird dog photos only');
+  });
+});
+
+describe('quoteLines without marks', () => {
+  it('sets the words bare and cuts without a closing mark', () => {
+    expect(quoteLines('misanthrope', 790, { marks: false }).lines).toEqual(['misanthrope']);
+    const wide = Array.from({ length: 80 }, () => 'MMMM wwww').join(' ');
+    const { lines: set } = quoteLines(wide, 790, { marks: false });
+    expect(set[set.length - 1].endsWith('…')).toBe(true);
+  });
+});

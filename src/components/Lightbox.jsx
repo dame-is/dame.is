@@ -30,7 +30,8 @@ import './Lightbox.css';
  *   - `recordHref`: the picture's own record page (a moth's observation, the
  *     post a photo came in), linked as "record" in the control bar, so a
  *     plate opened from a grid leads to what it is a plate of. Left out on
- *     the page it would link to.
+ *     the page it would link to. `recordLabel` renames the link where the
+ *     page isn't a record: a curated block's is "page".
  *   - `embedSrc`: a video player URL (YouTube/Vimeo). The entry plays in an
  *     iframe instead of showing `src`, which is then only its poster in the
  *     grid. `width` / `height` give the player's aspect (16:9 without them).
@@ -218,7 +219,7 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
             <div className="lightbox-controls-cluster lightbox-controls-links">
               {current.recordHref && current.recordHref !== pathname && (
                 <Link to={current.recordHref} className="lightbox-controls-link">
-                  record
+                  {current.recordLabel || 'record'}
                 </Link>
               )}
               {current.sourceUrl && (

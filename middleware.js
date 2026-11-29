@@ -28,6 +28,7 @@ import { pageMeta, PAGES, SITE, cleanPath, segsFor } from './og/pages.js';
 import {
   recordMeta,
   albumMeta,
+  blockMeta,
   isAlbumPath,
   isSubscribePath,
   isExperimentPagePath,
@@ -415,6 +416,11 @@ export default async function middleware(request) {
     // An experiment built into the site (/experimenting/culturing) is a page
     // too, where an experiment's record key would be.
     const onExperimentPage = isExperimentPagePath(path);
+    // One block of a curating gallery (/curating/:slug/:block): a block is the
+    // gallery's, not a record of its own, but it gets the leaf treatment all
+    // the same: its own title and card, and a 404 when the gallery doesn't
+    // hold it.
+    const isOneBlock = segs.length === 3 && sectionSeg === 'curating';
     const isRecordRoute =
       (segs.length === 2 &&
         RECORD_SECTIONS.has(sectionSeg) &&
@@ -422,13 +428,16 @@ export default async function middleware(request) {
         !onSubscribe &&
         !onExperimentPage) ||
       isOneAlbum ||
+      isOneBlock ||
       (segs.length >= 3 && segs.length <= 4 && sectionSeg === 'creating');
     if (isRecordRoute) {
       const sectionPath = `/${sectionSeg}`;
       const section = pageMeta(sectionPath);
       const rec = isOneAlbum
         ? await albumMeta(path, url.origin)
-        : segs.length === 4
+        : isOneBlock
+          ? await blockMeta(path, url.origin)
+          : segs.length === 4
           ? await participantMeta(path, url.origin)
           : segs.length === 3
             ? (await participantsMeta(path, url.origin)) || (await pieceMeta(path, url.origin))
@@ -461,6 +470,11 @@ export default async function middleware(request) {
           if (rec.imageAlt) imageAlt = clip(rec.imageAlt, 420);
         }
         date = rec.date || null;
+        // A block's page is for sharing, not for an index: there are thousands,
+        // nearly all of other people's pictures, and the gallery is the page
+        // that should be found. Its card still unfurls; noindex doesn't stop
+        // that.
+        if (isOneBlock) deindex = true;
         // Only a blog post is an Article; a work, a channel, a track and a moth
         // observation are records of other kinds and stay a plain WebPage.
         isArticle = sectionSeg === 'blogging';

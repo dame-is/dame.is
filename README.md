@@ -174,6 +174,34 @@ catalogue from one of the album's plays (ISRC → Apple song id → track + arti
 browser, the `/api/albumart` proxy, and the card renderer) and inlined as bytes,
 so one dead cover can't take a card down with it.
 
+## Curating / one block
+
+`/curating/{gallery}` draws an are.na channel as a grid. Every block in it also
+has a page of its own at `/curating/{gallery}/{block}`, where `{block}` is the
+are.na block id, so one picture can be sent without the whole gallery. The
+**page** link in the gallery's lightbox goes there.
+
+The page reads the gallery the same way the gallery page does
+([`useCuratingGallery`](src/hooks/useCuratingGallery.js)) and finds the block
+in it, so a block that has left the channel has no page. The address names the
+gallery as well as the block because are.na connects one block into any number
+of channels.
+
+At the edge, `blockMeta` in [`og/records.js`](og/records.js) looks the block up
+in the build's `curating-{gallery}.json`, and a block connected since the build
+among the channel's 50 newest connections, through `/api/arena`. Only a block
+the gallery holds resolves; anything else is a 404. The address carries an
+are.na id, and are.na will hand over any public block, so without that check
+any block at all could be carded under one of the galleries.
+
+Open Graph: `/api/og?gallery={gallery}&block={id}` draws the block itself (the
+picture, or a text block's words). Three layouts are in for comparison behind a
+temporary `&layout=a|b|c`, and one will stay.
+
+Block pages are marked `noindex` and left out of the sitemap. There are
+thousands, most of them other people's pictures, and the gallery is the page
+that should be found. A shared link still unfurls.
+
 ## Experimenting
 
 `/experimenting` is the bench: quick prototypes and half-formed concepts, put

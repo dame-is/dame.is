@@ -19,6 +19,8 @@
 //   /api/og?guestbook=1             → the guestbook, as its newest signers and
 //                                     where they signed from
 //   /api/og?channel=weird-dog-photos-only → one curating board, with its blocks on it
+//   /api/og?gallery=weird-dog-photos-only&block=22934342 → one block of a board,
+//                                     drawn as itself
 //   /api/og?title=Foo&subtitle=Bar  → ad-hoc copy
 //   /api/og?theme=dark              → dark (green-black) variant
 //   /api/og                         → the home "index" card
@@ -52,12 +54,14 @@ import {
   subscribeCard,
   guestbookCard,
   channelCard,
+  galleryBlock,
 } from '../og/records.js';
 import { lookupArtwork } from './_lib/itunes.js';
 import { photoUrl } from '../src/lib/inaturalist.js';
 import { nightSpan, photographed } from '../src/lib/mothing.js';
 import { formatListenTime } from '../src/lib/albums.js';
-import { channelAge } from '../src/lib/arena.js';
+import { arenaText, blockName, channelAge } from '../src/lib/arena.js';
+import { formatDateFull } from '../src/lib/time.js';
 import { artLookupFor, upscaleArtwork } from '../src/lib/musicIds.js';
 import { playArtistLine, playTrackName, playedAtOf } from '../src/lib/teal.js';
 import { MOTHING_OBSERVATION_NSID } from '../src/config.js';
@@ -343,6 +347,33 @@ async function channelCardData(card) {
   };
 }
 
+/**
+ * Everything one block's card draws, with its picture inlined: the largest
+ * size are.na keeps that isn't the original, then the gallery's own thumbnail
+ * if that won't come. A text block is its words.
+ */
+async function blockCardData(found) {
+  const block = found?.block;
+  if (!block) return null;
+  const gallery = arenaText(found.gallery?.title) || found.gallery?.slug || '';
+  const base = {
+    type: block.type,
+    name: blockName(block),
+    gallery,
+    connected: block.connectedAt ? formatDateFull(block.connectedAt) : '',
+  };
+  if (block.type === 'text') return { ...base, text: block.text || '', image: null, short: false };
+  const src = (await inlineImage(block.large)) || (await inlineImage(block.thumb?.src2x || block.thumb?.src));
+  const w = block.width || block.thumb?.width;
+  const hgt = block.height || block.thumb?.height;
+  return {
+    ...base,
+    image: src ? { src, aspect: w && hgt ? w / hgt : null } : null,
+    // Not drawn: a picture that didn't come is cached like a miss.
+    short: !src,
+  };
+}
+
 /** Everything the albums index card draws: the totals, and the first few
  *  covers off the shelf. A cover that won't resolve is simply left out. */
 async function shelfCardData(index) {
@@ -544,14 +575,23 @@ export default async function handler(req, res) {
     if (!quoteTaken && !letter && (q.guestbook === '1' || q.guestbook === 'true')) {
       book = await guestbookCard(origin);
     }
+    // One block of a board, drawn as itself. `gallery` carries the board's
+    // record key and `block` an are.na id, and the board has to hold the block
+    // before anything is drawn.
+    let block = null;
+    if (!quoteTaken && !letter && !book && q.gallery && q.block) {
+      block = await blockCardData(await galleryBlock(clampText(q.gallery), clampText(q.block), origin));
+    }
     // A curating board, drawn as its blocks. `channel` carries a record key,
-    // which has to name an enabled gallery before anything is drawn.
+    // which has to name an enabled gallery before anything is drawn. A block
+    // its board no longer holds gets the board's card.
     let channel = null;
-    if (!quoteTaken && !letter && !book && q.channel) {
-      channel = await channelCardData(await channelCard(clampText(q.channel), origin));
+    const boardKey = q.channel || (q.gallery && q.block && !block ? q.gallery : '');
+    if (!quoteTaken && !letter && !book && !block && boardKey) {
+      channel = await channelCardData(await channelCard(clampText(boardKey), origin));
     }
     // A board nobody answers to: the curating page's own card.
-    if (!quoteTaken && !letter && !book && q.channel && !channel) {
+    if (!quoteTaken && !letter && !book && !block && boardKey && !channel) {
       const meta = pageMeta('/curating');
       pathname = '/curating';
       label = meta.label;
@@ -624,7 +664,8 @@ export default async function handler(req, res) {
       (q.doc && q.quote) ||
       flag(q.subscribe) ||
       flag(q.guestbook) ||
-      q.channel;
+      q.channel ||
+      (q.gallery && q.block);
     const drawn =
       piece ||
       participant ||
@@ -637,10 +678,17 @@ export default async function handler(req, res) {
       quoted?.quote ||
       letter ||
       book ||
+      block ||
       channel;
     // A post card that lost every one of its photos on the way counts as a
     // miss too: it's a fair card, but not the one to keep for an hour.
-    const missed = (Boolean(asked) && !drawn) || Boolean(post?.short) || Boolean(channel?.short);
+    // A block that fell back to its board's card is a miss too.
+    const missed =
+      (Boolean(asked) && !drawn) ||
+      Boolean(post?.short) ||
+      Boolean(channel?.short) ||
+      Boolean(block?.short) ||
+      Boolean(q.block && !block);
     if (piece || participant || board) {
       // Fall through to the render with one of them set; nothing else applies.
     } else if (night) {
@@ -671,10 +719,10 @@ export default async function handler(req, res) {
     } else if (book) {
       pathname = '/welcoming';
       nsid = pageMeta(pathname).nsid;
-    } else if (channel) {
+    } else if (block || channel) {
       pathname = '/curating';
       nsid = pageMeta(pathname).nsid;
-    } else if (q.channel) {
+    } else if (boardKey) {
       // The curating page's own card, set up above.
     } else if (q.page) {
       pathname = cleanPath(clampText(q.page));
@@ -724,6 +772,9 @@ export default async function handler(req, res) {
       quote: quoted?.quote ? { text: quoted.quote, title: quoted.title, section: quoted.section } : null,
       letter,
       guestbook: book,
+      block,
+      // Which block layout, while three are compared. Temporary.
+      layout: q.layout === 'b' || q.layout === 'c' ? q.layout : 'a',
       channel,
       marks,
       // The same categorical scale the charts derive for this hour, so a card
