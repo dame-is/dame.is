@@ -56,8 +56,8 @@ export function ReactionBar({ record, view, reactions, compact = false, detailHr
   const working = busy === subject;
   const error = errors[subject] || null;
   const mine = view.mine;
-  // The word their record holds, and the button it is: an old `more` lights
-  // "More of this". A word with no button (an old `curious`) lights neither.
+  // The word their record holds, and the button it is. A word with no button
+  // (an old `curious`) lights neither, and a note can't be saved on it alone.
   const myWord = mine?.value?.reaction || null;
   const myVerdict = reactionFor(myWord)?.key || null;
   const myNote = mine?.value?.text || '';

@@ -196,7 +196,7 @@ describe('writeReaction', () => {
     const agent = reactorAgent();
     const fresh = await writeReaction(agent, {
       subject: SUBJECT,
-      reaction: 'up',
+      reaction: 'more',
       text: '  Build it.  ',
       replace: ['3old', '3older'],
     });
@@ -207,28 +207,27 @@ describe('writeReaction', () => {
     expect(call.record).toMatchObject({
       $type: EXPERIMENT_REACTION_NSID,
       subject: SUBJECT,
-      reaction: 'up',
+      reaction: 'more',
       text: 'Build it.',
     });
     expect(Number.isNaN(Date.parse(call.record.createdAt))).toBe(false);
 
     expect(agent.deleted.mock.calls.map(([c]) => c.rkey)).toEqual(['3old', '3older']);
     expect(fresh).toMatchObject({ did: REACTOR, rkey: '3new', cid: 'bafynew' });
-    expect(fresh.value.reaction).toBe('up');
+    expect(fresh.value.reaction).toBe('more');
   });
 
-  it('writes an old word as the vote it was, and refuses one with no vote', async () => {
+  it('refuses curious, which is no longer offered', async () => {
     const agent = reactorAgent();
-    await writeReaction(agent, { subject: SUBJECT, reaction: 'more' });
-    expect(agent.created.mock.calls[0][0].record.reaction).toBe('up');
     await expect(writeReaction(agent, { subject: SUBJECT, reaction: 'curious' })).rejects.toThrow(
       'Pick a reaction first.',
     );
+    expect(agent.created).not.toHaveBeenCalled();
   });
 
   it('leaves no text field on a reaction without a note', async () => {
     const agent = reactorAgent();
-    await writeReaction(agent, { subject: SUBJECT, reaction: 'down', text: '   ' });
+    await writeReaction(agent, { subject: SUBJECT, reaction: 'pass', text: '   ' });
     expect('text' in agent.created.mock.calls[0][0].record).toBe(false);
   });
 
@@ -239,7 +238,7 @@ describe('writeReaction', () => {
       },
     });
     await expect(
-      writeReaction(agent, { subject: SUBJECT, reaction: 'up', replace: ['3old'] }),
+      writeReaction(agent, { subject: SUBJECT, reaction: 'more', replace: ['3old'] }),
     ).rejects.toThrow('boom');
     expect(agent.deleted).not.toHaveBeenCalled();
   });
@@ -259,12 +258,12 @@ describe('writeReaction', () => {
     const agent = reactorAgent();
     await expect(writeReaction(agent, { subject: SUBJECT, reaction: 'love' })).rejects.toThrow();
     await expect(
-      writeReaction(agent, { subject: 'at://did:plc:else/x.y.z/1', reaction: 'up' }),
+      writeReaction(agent, { subject: 'at://did:plc:else/x.y.z/1', reaction: 'more' }),
     ).rejects.toThrow();
     await expect(
-      writeReaction(agent, { subject: SUBJECT, reaction: 'up', text: 'x'.repeat(301) }),
+      writeReaction(agent, { subject: SUBJECT, reaction: 'more', text: 'x'.repeat(301) }),
     ).rejects.toThrow(/300/);
-    await expect(writeReaction(null, { subject: SUBJECT, reaction: 'up' })).rejects.toThrow();
+    await expect(writeReaction(null, { subject: SUBJECT, reaction: 'more' })).rejects.toThrow();
     expect(agent.created).not.toHaveBeenCalled();
   });
 });

@@ -197,17 +197,18 @@ export const REACTION_SOURCE = `${EXPERIMENT_REACTION_NSID}:subject`;
  *
  * The lexicon leaves `reaction` an open string, so a record carrying anything
  * else is still a reaction; it just isn't one of these (see tallyReactions).
+ * That includes `curious`, a third verdict offered until 2026-11-29.
  */
 export const REACTIONS = Object.freeze([
   Object.freeze({
-    key: 'up',
+    key: 'more',
     label: 'More of this',
     tally: 'more of this',
     said: 'wants more of this',
     hint: 'Build it. I’d want this.',
   }),
   Object.freeze({
-    key: 'down',
+    key: 'pass',
     label: 'Not for me',
     tally: 'not for me',
     said: 'says it’s not for them',
@@ -215,22 +216,11 @@ export const REACTIONS = Object.freeze([
   }),
 ]);
 
-/**
- * The words reactions were stored in before 2026-11-29, read as the vote each
- * one was. The third, `curious`, has no vote to be: it reads as a word this
- * page doesn't offer, as any other would.
- */
-const LEGACY_REACTIONS = Object.freeze({ more: 'up', pass: 'down' });
-
 const REACTION_BY_KEY = Object.fromEntries(REACTIONS.map((r) => [r.key, r]));
 
-/**
- * The vocabulary entry for a stored reaction, old words included, or null for
- * one it doesn't know.
- */
+/** The vocabulary entry for a reaction key, or null for one it doesn't know. */
 export function reactionFor(key) {
-  const word = String(key || '');
-  return REACTION_BY_KEY[LEGACY_REACTIONS[word] || word] || null;
+  return REACTION_BY_KEY[String(key || '')] || null;
 }
 
 /** Grapheme limits mirrored from lexicons/is.dame.experiment.reaction.json. */
@@ -478,7 +468,7 @@ export function standingReactions(reactions, hiddenUris = null) {
 }
 
 /**
- * Counts by verdict: `{ total, up, down, other }`. `total` is
+ * Counts by verdict: `{ total, more, pass, other }`. `total` is
  * everyone who reacted; `other` is reactions in a word this page doesn't
  * offer, counted but not named.
  */

@@ -300,10 +300,8 @@ export function isScopeError(err) {
  */
 export async function writeReaction(agent, { subject, reaction, text = '', replace = [] } = {}) {
   if (!agent) throw new Error('Sign in to react.');
-  // Always written in the current words, so an old one held across a deploy
-  // (a sign-in hop that began before it) goes in as the vote it was.
-  const verdict = reactionFor(String(reaction || '').trim())?.key;
-  if (!verdict) throw new Error('Pick a reaction first.');
+  const verdict = String(reaction || '').trim();
+  if (!reactionFor(verdict)) throw new Error('Pick a reaction first.');
   if (!String(subject || '').startsWith(`at://${ME_DID}/${EXPERIMENT_NSID}/`)) {
     throw new Error('That isn’t an experiment.');
   }

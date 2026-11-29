@@ -274,18 +274,13 @@ describe('what the reactions add up to', () => {
   const C = 'did:plc:c';
 
   it('knows its two verdicts and nothing else', () => {
-    expect(REACTIONS.map((r) => r.key)).toEqual(['up', 'down']);
-    expect(reactionFor('up')?.label).toBe('More of this');
-    expect(reactionFor('down')?.label).toBe('Not for me');
+    expect(REACTIONS.map((r) => r.key)).toEqual(['more', 'pass']);
+    expect(reactionFor('more')?.label).toBe('More of this');
+    expect(reactionFor('pass')?.label).toBe('Not for me');
+    // Offered until 2026-11-29; an old one is now a word like any other.
+    expect(reactionFor('curious')).toBeNull();
     expect(reactionFor('love')).toBeNull();
     expect(reactionFor(undefined)).toBeNull();
-  });
-
-  it('reads the old words as the votes they were', () => {
-    expect(reactionFor('more')?.key).toBe('up');
-    expect(reactionFor('pass')?.key).toBe('down');
-    // Curious was neither, so it stays a word of its own.
-    expect(reactionFor('curious')).toBeNull();
   });
 
   it('counts one reaction per person: their newest', () => {
@@ -313,28 +308,16 @@ describe('what the reactions add up to', () => {
 
   it('tallies by verdict and counts a word it doesn’t know as other', () => {
     const tally = tallyReactions([
-      reaction(A, 'up', '2026-03-01T00:00:00Z'),
-      reaction(B, 'up', '2026-03-02T00:00:00Z'),
-      reaction(C, 'obsessed', '2026-03-03T00:00:00Z'),
+      reaction(A, 'more', '2026-03-01T00:00:00Z'),
+      reaction(B, 'more', '2026-03-02T00:00:00Z'),
+      reaction(C, 'curious', '2026-03-03T00:00:00Z'),
     ]);
-    expect(tally).toEqual({ total: 3, up: 2, down: 0, other: 1 });
+    expect(tally).toEqual({ total: 3, more: 2, pass: 0, other: 1 });
     expect(tallyLine(tally)).toBe('2 more of this · 1 other');
   });
 
-  it('counts old reactions with the new ones', () => {
-    const D = 'did:plc:d';
-    const tally = tallyReactions([
-      reaction(A, 'more', '2026-03-01T00:00:00Z'),
-      reaction(B, 'up', '2026-03-02T00:00:00Z'),
-      reaction(C, 'pass', '2026-03-03T00:00:00Z'),
-      reaction(D, 'curious', '2026-03-04T00:00:00Z'),
-    ]);
-    expect(tally).toEqual({ total: 4, up: 2, down: 1, other: 1 });
-    expect(tallyLine(tally)).toBe('2 more of this · 1 not for me · 1 other');
-  });
-
   it('says nothing for no reactions', () => {
-    expect(tallyReactions([])).toEqual({ total: 0, up: 0, down: 0, other: 0 });
+    expect(tallyReactions([])).toEqual({ total: 0, more: 0, pass: 0, other: 0 });
     expect(tallyLine(tallyReactions([]))).toBe('');
     expect(reactionCountLabel(0)).toBe('');
     expect(reactionCountLabel(1)).toBe('1 reaction');
