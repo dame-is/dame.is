@@ -617,3 +617,35 @@
     min-height: var(--wb-hit, 2.75rem);
   }
 }
+
+/* Experiments built into the site with no record yet (Experimenting only). A
+   short list above the records, each with the one button that fills a record
+   in; it goes away as each one gets its record. */
+.wb-list-builtins {
+  padding: var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.wb-list-builtins-line {
+  margin: 0 0 var(--space-2);
+  color: var(--ink-muted);
+}
+
+.wb-list-builtins-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.wb-list-builtins-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+}
+
+.wb-list-builtins-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -124,6 +124,39 @@ export function isImmersiveExperimentPath(pathname) {
 }
 
 /**
+ * The built-in experiments that no record points at yet, so are on no bench:
+ * a record (a draft included) whose link leads to the demo takes it. The
+ * admin offers each of these as a record to add.
+ */
+export function builtInsWithoutRecords(records) {
+  const taken = new Set(
+    (Array.isArray(records) ? records : []).map((r) => builtInFor(r?.value)).filter(Boolean),
+  );
+  return BUILT_IN_EXPERIMENTS.filter((e) => !taken.has(e));
+}
+
+/**
+ * A new record for a built-in experiment, filled in from what its package
+ * says about itself (`title` and `pitch` from its meta): its demo as the link,
+ * its name as the slug, the demo's share image as its picture. A prototype,
+ * since there is a demo to try, and open for reactions. Null for a name that
+ * isn't a built-in.
+ */
+export function builtInRecordDraft(name, { title = '', pitch = '' } = {}) {
+  const demo = BUILT_IN_EXPERIMENTS.find((e) => e.name === name);
+  if (!demo) return null;
+  return {
+    title: String(title || demo.name),
+    slug: demo.name,
+    ...(pitch ? { pitch: String(pitch) } : {}),
+    kind: 'prototype',
+    url: `https://${SITE_HOST}${demoPath(demo.name)}`,
+    imageFrom: 'demo',
+    status: 'open',
+  };
+}
+
+/**
  * The built-in experiment at a path on this site: its demo's address, or the
  * address the demo had before it moved. Null for any other path.
  */

@@ -50,6 +50,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COLLECTIONS, PORTFOLIO_PUBLICATION } from '../../config.js';
 import { lexiconFor } from '../../lib/lexicons.js';
+import { builtInDraft, builtInTitle } from '../builtInExperiments.js';
 import { publicRecordPath } from '../../lib/publicRecordPath.js';
 import { visibilityModelFor } from '../../lib/recordVisibility.js';
 import BreakableId from '../../components/BreakableId.jsx';
@@ -151,16 +152,28 @@ export default function RecordDetail({ surface, agent, did, collection, rkey, pr
   // Pre-selects the portfolio publication so a new document lands on /creating.
   // (A no-op until PORTFOLIO_PUBLICATION is set.)
   const isCreatingPreset = preset === 'creating' && collection === COLLECTIONS.blogging;
+  // An experiment built into the site with no record yet (`for=<its name>`, from
+  // the Experimenting list): the record filled in from its package, to check
+  // and create.
+  const builtIn = useMemo(
+    () => (collection === COLLECTIONS.experiment && preset ? builtInDraft(preset) : null),
+    [collection, preset],
+  );
   const initialValue = useMemo(
-    () => (isCreatingPreset && PORTFOLIO_PUBLICATION ? { site: PORTFOLIO_PUBLICATION } : null),
-    [isCreatingPreset],
+    () =>
+      isCreatingPreset && PORTFOLIO_PUBLICATION
+        ? { site: PORTFOLIO_PUBLICATION }
+        : builtIn,
+    [isCreatingPreset, builtIn],
   );
 
   const newLabel = isCreatingPreset
     ? 'creative work'
-    : collection === COLLECTIONS.blogging
-      ? 'blog post'
-      : lex?.label || collection;
+    : builtIn
+      ? `record for ${builtInTitle(preset)}`
+      : collection === COLLECTIONS.blogging
+        ? 'blog post'
+        : lex?.label || collection;
 
   /* --- what is on screen ------------------------------------------------ */
 
