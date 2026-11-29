@@ -190,12 +190,14 @@ export const REACTION_SOURCE = `${EXPERIMENT_REACTION_NSID}:subject`;
 /* ── the vocabulary ───────────────────────────────────────────────────────── */
 
 /**
- * The three verdicts, in the order they are offered. `label` is the button,
- * `tally` the same thing counted ("4 more of this"), and `said` how one
- * person's reaction reads beside their note.
+ * The two verdicts, an upvote and a downvote, in the order they are offered.
+ * `key` is what the record stores; `label` is the button, `tally` the same
+ * thing counted ("4 more of this"), and `said` how one person's reaction reads
+ * beside their note.
  *
  * The lexicon leaves `reaction` an open string, so a record carrying anything
  * else is still a reaction; it just isn't one of these (see tallyReactions).
+ * That includes `curious`, a third verdict offered until 2026-11-29.
  */
 export const REACTIONS = Object.freeze([
   Object.freeze({
@@ -204,13 +206,6 @@ export const REACTIONS = Object.freeze([
     tally: 'more of this',
     said: 'wants more of this',
     hint: 'Build it. I’d want this.',
-  }),
-  Object.freeze({
-    key: 'curious',
-    label: 'Curious',
-    tally: 'curious',
-    said: 'is curious',
-    hint: 'Interested, not sold yet.',
   }),
   Object.freeze({
     key: 'pass',
@@ -473,7 +468,7 @@ export function standingReactions(reactions, hiddenUris = null) {
 }
 
 /**
- * Counts by verdict: `{ total, more, curious, pass, other }`. `total` is
+ * Counts by verdict: `{ total, more, pass, other }`. `total` is
  * everyone who reacted; `other` is reactions in a word this page doesn't
  * offer, counted but not named.
  */
@@ -490,7 +485,7 @@ export function tallyReactions(standing) {
 }
 
 /**
- * A tally in words: "4 more of this · 2 curious". Verdicts nobody chose are
+ * A tally in words: "4 more of this · 2 not for me". Verdicts nobody chose are
  * left out, and with no reactions at all it is ''.
  */
 export function tallyLine(tally) {

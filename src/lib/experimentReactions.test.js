@@ -217,9 +217,17 @@ describe('writeReaction', () => {
     expect(fresh.value.reaction).toBe('more');
   });
 
+  it('refuses curious, which is no longer offered', async () => {
+    const agent = reactorAgent();
+    await expect(writeReaction(agent, { subject: SUBJECT, reaction: 'curious' })).rejects.toThrow(
+      'Pick a reaction first.',
+    );
+    expect(agent.created).not.toHaveBeenCalled();
+  });
+
   it('leaves no text field on a reaction without a note', async () => {
     const agent = reactorAgent();
-    await writeReaction(agent, { subject: SUBJECT, reaction: 'curious', text: '   ' });
+    await writeReaction(agent, { subject: SUBJECT, reaction: 'pass', text: '   ' });
     expect('text' in agent.created.mock.calls[0][0].record).toBe(false);
   });
 

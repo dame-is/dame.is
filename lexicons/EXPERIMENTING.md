@@ -62,12 +62,14 @@ One record per reaction, written to the **visitor's own repo** when they react.
 | `reaction` | the button    | what it says                       |
 | ---------- | ------------- | ---------------------------------- |
 | `more`     | More of this  | Build it. I'd want this.           |
-| `curious`  | Curious       | Interested, not sold yet.          |
 | `pass`     | Not for me    | Doesn't land for me.               |
 
-`text` is an optional note (≤300 graphemes). `reaction` is an open string in
-the lexicon, so a record carrying some other word is still a reaction: it is
-counted as "other" and shown in its own word, never dropped.
+An upvote and a downvote. `text` is an optional note (≤300 graphemes).
+`reaction` is an open string in the lexicon, so a record carrying some other
+word is still a reaction: it is counted as "other" and shown in its own word,
+never dropped. That covers `curious` ("Interested, not sold yet"), a third
+verdict offered until 2026-11-29: an old one reads as "said “curious”", and
+the visitor can change it to either of the two.
 
 **One reaction per person per experiment.** Nothing in the protocol enforces
 that, so the reader does: for each account only the newest record pointing at
