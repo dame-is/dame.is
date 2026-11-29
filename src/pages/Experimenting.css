@@ -53,8 +53,8 @@
 
 /* --- an experiment's own page ------------------------------------------- */
 
-/* Everything under the title keeps to the text column, as an essay's body
-   does; the title, the facts and the pitch above it are the page's own. */
+/* Everything under the title starts where the title does, across the type
+   area, rather than stepping in to the text column as an essay's body does. */
 .experiment-page {
   display: flex;
   flex-direction: column;
@@ -62,15 +62,13 @@
   min-width: 0;
 }
 
-@media (min-width: 701px) {
-  .experiment-page > * {
-    margin-inline-start: var(--text-inset);
-    max-width: var(--text);
-  }
-}
-
 .experiment-page p {
   text-indent: 0;
+}
+
+/* The write-up is read, so its lines keep to the essay measure. */
+.experiment-writeup {
+  max-width: var(--measure);
 }
 
 .experiment-page .experiment-figure {
