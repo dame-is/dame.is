@@ -1,11 +1,11 @@
 # Reality map
 
 A diagram of what is inside what, from the multiverse down to strings and
-three question marks, in two views. **Diagram** is the drawing itself, lifted
-off the page so it can be turned around. **Zoom** is what the drawing is
-about: one track through all twenty-eight levels, with the camera riding it
-from a foam of universes down into a person, a cell, an atom and whatever
-strings are made of.
+three question marks, in two views. **Simulation**, which it opens on, is
+what the drawing is about: one track through all twenty-eight levels, with
+the camera riding it from a foam of universes down into a person, a cell, an
+atom and whatever strings are made of. **Diagram** is the drawing itself,
+lifted off the page so it can be turned around.
 
 ```
 npm run dev      # http://localhost:5183
@@ -58,7 +58,7 @@ With `prefers-reduced-motion` it doesn't turn by itself. Nothing is drawn
 while the tab is hidden. The levels are also in the document as an ordered
 list, for a screen reader.
 
-## The zoom view
+## The simulation view
 
 Each level is a line drawing of one thing, made to fit a ball of radius 1
 ([`src/scenes.js`](src/scenes.js)). A drawing has an outline, which is how
@@ -72,7 +72,7 @@ with land on it; and so on down.
 The camera ([`src/zoom.js`](src/zoom.js)) does one thing: it heads for that
 part until it fills the view, or backs out again. Where it is on the track is
 one number, 0 at the multiverse and 27 at the last question mark. It opens at
-Person, in the middle, so there is somewhere to go both ways.
+Planet, with somewhere to go both ways.
 
 - Drag or scroll down to go down a level and up to go up one, the same way
   the two arrow buttons point. Pinch works too: spread to go in. Let go and
@@ -89,7 +89,7 @@ go round their star (the near ones quickest), and the string vibrates. With
 cut, not a ride.
 
 Switching views keeps the level: pick Galaxy on the diagram, switch, and the
-zoom opens at the galaxy.
+simulation opens at the galaxy.
 
 ## What a level is
 
@@ -119,8 +119,8 @@ sheet credits them. That licence, not this repo's, covers `src/articles.js`.
 
 ### What it draws, and what it makes up
 
-The diagram names kinds of thing, not particular ones, and the zoom has to
-draw one of each. Where that meant choosing, this is what was chosen:
+The diagram names kinds of thing, not particular ones, and the simulation has
+to draw one of each. Where that meant choosing, this is what was chosen:
 
 | level                           | drawn as                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -150,7 +150,8 @@ it grows a new triangle from a single circle.
 ## Three takes on the diagram
 
 How the diagram view is drawn is still open, so there are three ways of
-drawing it, chosen with `?take=` in the address:
+drawing it, chosen with `?take=` in the address (with `?view=diagram`, to
+open on that view):
 
 | `?take=`                | what it is                                                                                                                                                                                                  |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -177,21 +178,22 @@ import RealityMap from '@dame-is/reality-map';
 ```
 
 `fill` takes the whole window. `onExit` and `exitLabel` give it a "Back to …"
-button, and `reactHref` a "Say what you make of it" link. `view="zoom"` opens
-on the zoom (`?view=zoom` in the address does the same in the standalone
-build and on the site). It brings its own stylesheet and reads none of the
+button, and `reactHref` a "Say what you make of it" link. It opens on the
+simulation; `view="diagram"` opens on the diagram (`?view=diagram` in the
+address does the same in the standalone build and on the site). It brings its own stylesheet and reads none of the
 host's, and depends on nothing but React.
 
 ## What hasn't been checked
 
 Both views and the info sheet have been looked at in headless Chromium at
 390×664 and 1440×900, alone and inside the site, and driven there with
-synthetic touches (tap, drag, pinch). Neither has been tried on a real phone, so how a drag or a
-pinch feels under a thumb and how fast it draws there are unknown. A phone
+synthetic touches (tap, drag, pinch). Neither has been tried on a real phone,
+so how a drag or a pinch feels under a thumb and how fast it draws there are
+unknown. A phone
 turned on its side gets the diagram's whole column squeezed into the short
 side, with the names too small to read; that layout hasn't been designed yet.
 
-The science in the zoom is from memory, not checked against sources. The
+The science in the simulation is from memory, not checked against sources. The
 order of the levels is the diagram's and the drawings are schematic, but the
 two ratios quoted above (galaxy to star system, atom to nucleus) are
 round figures that should be checked before anyone leans on them.

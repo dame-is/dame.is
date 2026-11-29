@@ -197,7 +197,7 @@
   pointer-events: none;
 }
 
-/* The zoom draws right to the edges, so the name at the foot gets a wash of
+/* The simulation draws right to the edges, so the name at the foot gets a wash of
    paper behind it, the full width of the window, to stay readable. */
 .reality-map--zoom .reality-map-foot {
   padding-top: 28px;

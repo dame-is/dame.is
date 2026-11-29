@@ -1,10 +1,11 @@
 // <RealityMap />: the whole experiment as one React component.
 //
 // There are two views of the same twenty-eight levels, and a switch between
-// them. The diagram is the source drawing in three dimensions (stage.js).
-// The zoom is what the diagram is about: one track from the multiverse down
-// to the question marks, with a drawing of each level on the way (zoom.js).
-// Neither is React. This mounts whichever is showing on one canvas, lays
+// them. The simulation, which it opens on, is what the diagram is about:
+// one track from the multiverse down to the question marks, with a drawing
+// of each level on the way and a camera that zooms along it (zoom.js). The
+// diagram is the source drawing in three dimensions (stage.js). Neither is
+// React. This mounts whichever is showing on one canvas, lays
 // the few controls over it, and keeps a list of the levels in the document
 // for anyone not looking at the canvas. The name of the level in hand, at
 // the foot, opens a sheet saying what that level is (Info.jsx).
@@ -14,7 +15,8 @@
 //   onExit     a way back out: a button that calls this. `exitLabel` names
 //              where it goes ("Back to <exitLabel>").
 //   reactHref  where to say what you made of it, if the host has somewhere
-//   view       which view to open on: 'diagram' or 'zoom'
+//   view       which view to open on: 'simulation' (the default) or
+//              'diagram'
 //   take       which way of drawing the diagram (see TAKES in stage.js)
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,8 +28,8 @@ import { TITLE } from './meta.js';
 import './reality-map.css';
 
 const VIEWS = [
+  ['simulation', 'Simulation'],
   ['diagram', 'Diagram'],
-  ['zoom', 'Zoom'],
 ];
 
 export default function RealityMap({
@@ -35,13 +37,15 @@ export default function RealityMap({
   onExit = null,
   exitLabel,
   reactHref = null,
-  view: firstView = 'diagram',
+  view: firstView = 'simulation',
   take = 'lattice',
   className = '',
 }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  const [view, setView] = useState(firstView === 'zoom' ? 'zoom' : 'diagram');
+  const [view, setView] = useState(
+    firstView === 'diagram' ? 'diagram' : 'simulation',
+  );
   const [selected, setSelected] = useState(-1);
   // The level in hand goes with you from one view to the other.
   const carried = useRef(-1);
@@ -51,7 +55,8 @@ export default function RealityMap({
   const [about, setAbout] = useState(-1);
   const [failed, setFailed] = useState(false);
   const known = TAKES[take] ? take : 'lattice';
-  const zooming = view === 'zoom';
+  // The simulation is the view whose camera zooms (zoom.js).
+  const zooming = view === 'simulation';
 
   useEffect(() => {
     let stage = null;

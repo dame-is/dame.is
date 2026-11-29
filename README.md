@@ -427,12 +427,13 @@ kit, and borrows that through one file
 
 `/experimenting/reality-map` is a diagram of what is inside what: twenty-eight
 levels from Multiverse down to Strings and three question marks, drawn on
-paper as three triangles of circles. It has two views. In **Diagram** each
+paper as three triangles of circles. It has two views. **Simulation**, which
+it opens on, rides one track through all the levels: each is a line drawing
+of one thing (a galaxy, a planet, a house, a person, a cell, an atom), and
+each opens out of a part of the one before. It starts at Planet. Pinch,
+scroll or drag to travel, or use the marks down the edge. In **Diagram** each
 triangle is a tetrahedron that can be turned and tilted, and a level can be
-picked by its name. **Zoom** rides one track through all the levels: each is a
-line drawing of one thing (a galaxy, a planet, a house, a person, a cell, an
-atom), and each opens out of a part of the one before. Pinch, scroll or drag
-to travel, or use the marks down the edge. Switching views keeps the level.
+picked by its name. Switching views keeps the level.
 In either view, the name of the level in hand opens a sheet with the opening
 of its Wikipedia article and a link to the rest; the excerpts are kept in the
 repo, under Wikipedia's licence, and not fetched by the page.
@@ -447,8 +448,9 @@ It is a package of its own, [`experiments/reality-map/`](experiments/reality-map
 which the site imports as `@dame-is/reality-map` into one page
 ([`src/pages/RealityMap.jsx`](src/pages/RealityMap.jsx)). It is drawn on a 2D
 canvas with no 3D engine, so its chunk is small. Its
-[README](experiments/reality-map/README.md) has how the lattice and the zoom's
-drawings are built, what the zoom makes up and how far it is from scale, the
+[README](experiments/reality-map/README.md) has how the lattice and the
+simulation's drawings are built, what the simulation makes up and how far it
+is from scale, the
 three ways of drawing the diagram that are being compared (`?take=`), and
 what has not been checked.
 

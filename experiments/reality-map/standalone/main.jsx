@@ -7,7 +7,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import RealityMap from '../src/index.js';
 
-// ?view=zoom opens on the zoom. While more than one way of drawing the
+// ?view=diagram opens on the diagram. While more than one way of drawing the
 // diagram is being tried, ?take= picks one. In development ?react= stands in
 // for a host's link to reactions, to see where it sits.
 const params = new URLSearchParams(window.location.search);

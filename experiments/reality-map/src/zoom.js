@@ -1,5 +1,5 @@
-// The view that zooms: one track from the multiverse down to the question
-// marks, with the camera riding it. Not React; RealityMap.jsx mounts this on
+// The Simulation view: one track from the multiverse down to the question
+// marks, with a camera that zooms along it. Not React; RealityMap.jsx mounts this on
 // the canvas in place of the diagram (stage.js) and listens the same way.
 //
 // Each level is a line drawing of one thing (scenes.js). Seen from outside
@@ -18,7 +18,8 @@ import { TAU, clamp, mix, parseColor, smooth } from './ink.js';
 const SHADES = 12;
 const IDLE_SPIN = 0.1; // radians a second, when nobody is holding it
 const TOP_SPEED = 5; // levels a second, on a long ride
-const HOME = LEVELS.findIndex((l) => l.name === 'Person');
+// Where it opens: a planet, with somewhere to go both ways.
+const HOME = LEVELS.findIndex((l) => l.name === 'Planet');
 
 export function createZoom({ canvas, level = -1, onSelect } = {}) {
   const scenes = buildScenes();

@@ -4,8 +4,9 @@
 // The diagram is three triangles of circles, each row named: Multiverse at
 // the top, Country at the foot of the first triangle, Cell at the foot of the
 // second, and "(?)" three times at the foot of the third. Here it has two
-// views: the diagram as tetrahedra that can be turned, and a zoom that rides
-// through every level, each one a drawing of the thing it names.
+// views: a simulation that rides through every level, each one a drawing of
+// the thing it names, which it opens on, and the diagram as tetrahedra that
+// can be turned.
 //
 // Nothing of it is in this file, or anywhere under src/. It is a package of
 // its own in experiments/reality-map, and the site reaches it only through the
@@ -36,7 +37,7 @@ export default function RealityMapPage() {
   const react = record
     ? `${experimentPath(rkeyFromAtUri(record.uri))}#react`
     : null;
-  // ?view=zoom opens on the zoom. While more than one way of drawing the
+  // ?view=diagram opens on the diagram. While more than one way of drawing the
   // diagram is being tried, ?take= picks one.
   const [params] = useSearchParams();
 
