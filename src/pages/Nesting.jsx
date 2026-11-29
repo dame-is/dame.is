@@ -1,0 +1,53 @@
+// /experimenting/nesting: a diagram of what is inside what, in three
+// dimensions.
+//
+// The diagram is three triangles of circles, each row named: Multiverse at
+// the top, Country at the foot of the first triangle, Cell at the foot of the
+// second, and "(?)" three times at the foot of the third. Here each triangle
+// is a tetrahedron that can be turned, and a level can be picked out.
+//
+// Nothing of it is in this file, or anywhere under src/. It is a package of
+// its own in experiments/nesting, and the site reaches it only through the
+// package's front door. See experiments/README.md.
+//
+// Like every experiment unless there is a reason otherwise, it has the whole
+// window: the site's bars, dock and inspect layer are not drawn here
+// (App.jsx, on isImmersiveExperimentPath). What the site adds is what the
+// experiment can't know: where "out" is, and where to say what you made of
+// it.
+
+import { useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import Nesting, { TITLE } from '@dame-is/nesting';
+import AtUriHead from '../components/AtUriHead.jsx';
+import { useExperimentForPage } from '../hooks/useExperimentForPage.js';
+import { rkeyFromAtUri } from '../lib/atproto.js';
+import {
+  EXPERIMENTING_PATH,
+  NESTING_PATH,
+  experimentPath,
+} from '../lib/experiments.js';
+
+export default function NestingPage() {
+  const record = useExperimentForPage(NESTING_PATH);
+  const navigate = useNavigate();
+  const exit = useCallback(() => navigate(EXPERIMENTING_PATH), [navigate]);
+  const react = record
+    ? `${experimentPath(rkeyFromAtUri(record.uri))}#react`
+    : null;
+  // While more than one way of drawing it is being tried, ?take= picks one.
+  const [params] = useSearchParams();
+
+  return (
+    <>
+      <AtUriHead title={`${TITLE} — dame.is experimenting`} />
+      <Nesting
+        fill
+        onExit={exit}
+        exitLabel="dame.is"
+        reactHref={react}
+        take={params.get('take') || undefined}
+      />
+    </>
+  );
+}

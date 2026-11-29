@@ -1,0 +1,28 @@
+{
+  "name": "@dame-is/nesting",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A diagram of what is inside what, from the multiverse down to strings, as pyramids that turn.",
+  "exports": {
+    ".": "./src/index.js",
+    "./meta": "./src/meta.js"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.2",
+    "vitest": "^4.1.11"
+  }
+}

@@ -103,6 +103,13 @@ export const PAGES = {
     desc: 'A sky on a bench: shape a cloud on a turntable, put ice crystals in the air and see which halos they make of the sun, and send light through a prism, a crystal and a raindrop. Every halo is traced a ray at a time.',
     nsid: 'is.dame.experiment',
   },
+  // The fourth (experiments/nesting): a diagram of scales, in three dimensions.
+  '/experimenting/nesting': {
+    label: 'experimenting',
+    title: 'Nesting — dame.is experimenting',
+    desc: 'A diagram of what is inside what, from the multiverse down to strings and three question marks, lifted off the page so it can be turned around.',
+    nsid: 'is.dame.experiment',
+  },
   '/curating': {
     label: 'curating',
     title: 'dame.is curating',

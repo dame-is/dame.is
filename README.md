@@ -200,8 +200,12 @@ A `draft` is the owner's alone. The page's own title and intro are its
 
 An experiment's `url` can be anywhere. One that is built into this site lives
 under the bench, as [`/experimenting/culturing`](#culturing),
-[`/experimenting/sunfarming`](#sunfarming) and
-[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) do. A built-in experiment is a
+[`/experimenting/sunfarming`](#sunfarming),
+[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) and
+[`/experimenting/nesting`](#nesting) do. It opens full screen, with none of
+the site's interface round it, and is designed for a phone first
+([`experiments/CLAUDE.md`](experiments/CLAUDE.md) is that guidance; the
+atmospheric workbench predates it and sits in a page). A built-in experiment is a
 project of its own in [`experiments/`](experiments/), with its own
 `package.json`, dependencies and standalone build, which the site only imports;
 [`experiments/README.md`](experiments/README.md) is how that works, how to add
@@ -382,6 +386,26 @@ the clouds and the ray table work is in its
 tests hold it to and what has not been checked. It is dressed in the site's
 kit, and borrows that through one file
 ([`src/host.js`](experiments/atmospheric-workbench/src/host.js)).
+
+## Nesting
+
+`/experimenting/nesting` is a diagram of what is inside what: twenty-eight
+levels from Multiverse down to Strings and three question marks, drawn on
+paper as three triangles of circles. Here each triangle is a tetrahedron that
+can be turned and tilted, and a level can be picked by its name.
+
+It is the fourth [experiment](#experimenting) built into the site and takes
+the whole window, as [Culturing](#culturing) and [Sunfarming](#sunfarming)
+do. It carries the way back out ("Back to dame.is") and, once an
+`is.dame.experiment` record points at it, a link to its reactions.
+
+It is a package of its own, [`experiments/nesting/`](experiments/nesting/),
+which the site imports as `@dame-is/nesting` into one page
+([`src/pages/Nesting.jsx`](src/pages/Nesting.jsx)). It is drawn on a 2D
+canvas with no 3D engine, so its chunk is small. Its
+[README](experiments/nesting/README.md) has how the lattice is built and
+drawn, the three ways of drawing it that are being compared (`?take=`), and
+what has not been checked.
 
 ## Newsletter
 

@@ -34,19 +34,24 @@ export function experimentPath(rkey) {
  * Its experiment record points its "Try it" here. The second is
  * /experimenting/sunfarming, a small game about building a solar farm on an
  * island. The third is /experimenting/atmospheric-workbench, a sky on a
- * bench: clouds to shape, and halos and rainbows traced a ray at a time.
+ * bench: clouds to shape, and halos and rainbows traced a ray at a time. The
+ * fourth is /experimenting/nesting, a diagram of what is inside what, from
+ * the multiverse down to strings, that can be turned around.
  *
  * Each is a package of its own under experiments/ (experiments/culturing,
- * experiments/sunfarming, experiments/atmospheric-workbench) that the site
- * only imports; see experiments/README.md for that arrangement.
+ * experiments/sunfarming, experiments/atmospheric-workbench,
+ * experiments/nesting) that the site only imports; see experiments/README.md
+ * for that arrangement.
  */
 export const CULTURING_PATH = `${EXPERIMENTING_PATH}/culturing`;
 export const SUNFARMING_PATH = `${EXPERIMENTING_PATH}/sunfarming`;
 export const ATMOSPHERIC_WORKBENCH_PATH = `${EXPERIMENTING_PATH}/atmospheric-workbench`;
+export const NESTING_PATH = `${EXPERIMENTING_PATH}/nesting`;
 export const EXPERIMENT_PAGE_PATHS = Object.freeze([
   CULTURING_PATH,
   SUNFARMING_PATH,
   ATMOSPHERIC_WORKBENCH_PATH,
+  NESTING_PATH,
 ]);
 
 const withoutTrailingSlash = (pathname) => String(pathname || '').replace(/\/+$/, '');
@@ -56,13 +61,20 @@ export function isExperimentPagePath(pathname) {
 }
 
 /**
- * The built-in experiments that take the whole window: a game, or a bench
- * worked with its tools laid over it, rather than a page with something to
- * look at on it. On one of these none of the site's own interface is drawn
- * (no bars, no dock, no inspect layer; App.jsx asks this to decide), and the
- * experiment carries the way back out itself.
+ * The built-in experiments that take the whole window. On one of these none
+ * of the site's own interface is drawn (no bars, no dock, no inspect layer;
+ * App.jsx asks this to decide), and the experiment carries the way back out
+ * itself.
+ *
+ * This is what a new experiment does unless there is a reason not to (see
+ * experiments/CLAUDE.md). The atmospheric workbench is the one that predates
+ * that and still sits in a page.
  */
-export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([SUNFARMING_PATH, CULTURING_PATH]);
+export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([
+  SUNFARMING_PATH,
+  CULTURING_PATH,
+  NESTING_PATH,
+]);
 
 export function isImmersiveExperimentPath(pathname) {
   return IMMERSIVE_EXPERIMENT_PATHS.includes(withoutTrailingSlash(pathname));
