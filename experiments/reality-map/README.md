@@ -29,7 +29,7 @@ The names and their order are the diagram's, kept as they are
 appeared, isn't known. It was found on
 [Are.na](https://are.na/block/17869064), which had it from an image hosted on
 Twitter. A copy is kept here at its own size, 295×552
-([`src/original.jpg`](src/original.jpg)), and the button beside the views
+([`src/original.jpg`](src/original.jpg)), and "Info", beside the views,
 shows it with a link to that block (`src/Source.jsx`).
 
 ## The diagram view

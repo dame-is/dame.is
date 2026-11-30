@@ -7,9 +7,8 @@
 // Neither is React. This mounts whichever is showing on one canvas, lays
 // the few controls over it, and keeps a list of the levels in the document
 // for anyone not looking at the canvas. The name of the level in hand, at
-// the foot, opens a sheet saying what that level is (Info.jsx), and the
-// button beside the views one showing the diagram it is drawn from
-// (Source.jsx).
+// the foot, opens a sheet saying what that level is (Info.jsx), and "Info",
+// beside the views, one showing the diagram it is drawn from (Source.jsx).
 //
 //   fill       take the whole window, as the site and the standalone build
 //              do, instead of sitting in a page at the stylesheet's height
@@ -144,15 +143,10 @@ export default function RealityMap({
         <button
           type="button"
           className="reality-map-link reality-map-source"
-          aria-label="The original diagram"
           aria-haspopup="dialog"
           onClick={() => setSource(true)}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <circle cx="12" cy="12" r="9.5" />
-            <path d="M12 10.5v6.5" />
-            <circle cx="12" cy="7.25" r="0.6" />
-          </svg>
+          Info
         </button>
         <div className="reality-map-views" role="group" aria-label="View">
           {VIEWS.map(([key, label]) => (

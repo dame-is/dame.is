@@ -460,8 +460,8 @@ atom), and each opens out of a part of the one before. Pinch, scroll or drag
 to travel, or use the marks down the edge. Switching views keeps the level.
 In either view, the name of the level in hand opens a sheet with the opening
 of its Wikipedia article and a link to the rest; the excerpts are kept in the
-repo, under Wikipedia's licence, and not fetched by the page. A button beside
-the views shows the diagram it is drawn from, whose creator isn't known, and
+repo, under Wikipedia's licence, and not fetched by the page. "Info", beside
+the views, shows the diagram it is drawn from, whose creator isn't known, and
 links to where it was found on Are.na.
 
 It was first called Nesting, and `/experimenting/nesting` redirects to it.

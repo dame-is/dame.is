@@ -1,5 +1,5 @@
 // The sheet that shows the diagram this is drawn from, and where it was
-// found. It opens from the button beside the views, and is a modal <dialog>
+// found. It opens from "Info", beside the views, and is a modal <dialog>
 // for the same reasons as the level sheet (Info.jsx).
 
 import { useEffect, useId, useRef } from 'react';

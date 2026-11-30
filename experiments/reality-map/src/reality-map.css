@@ -136,20 +136,10 @@
   pointer-events: auto;
 }
 
-/* The button for the original diagram, just left of the views. */
+/* "Info", for the original diagram, just left of the views. It is drawn as
+   a link, like the way out, so it doesn't read as a third view. */
 .reality-map-source {
-  justify-content: center;
-  width: 44px;
   margin-left: auto;
-  padding: 0;
-  color: var(--map-soft);
-}
-
-.reality-map-source svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
 }
 
 /* The switch between the two views: two words, the one showing underlined. */
