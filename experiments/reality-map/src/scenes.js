@@ -1,4 +1,4 @@
-// What each level looks like in the view that zooms: one line drawing a
+// What each level looks like in the view that travels: one line drawing a
 // level, built once, with no canvas and no clock.
 //
 // A scene is one thing of its level, drawn to fit a ball of radius 1:

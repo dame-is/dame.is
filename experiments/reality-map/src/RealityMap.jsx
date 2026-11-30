@@ -2,8 +2,9 @@
 //
 // There are two views of the same twenty-eight levels, and a switch between
 // them. The diagram is the source drawing in three dimensions (stage.js).
-// The zoom is what the diagram is about: one track from the multiverse down
+// Travel is what the diagram is about: one track from the multiverse down
 // to the question marks, with a drawing of each level on the way (zoom.js).
+// Both open at Planet.
 // Neither is React. This mounts whichever is showing on one canvas, lays
 // the few controls over it, and keeps a list of the levels in the document
 // for anyone not looking at the canvas. The name of the level in hand, at
@@ -14,7 +15,7 @@
 //              do, instead of sitting in a page at the stylesheet's height
 //   onExit     a way back out: a button that calls this. `exitLabel` names
 //              where it goes ("Back to <exitLabel>").
-//   view       which view to open on: 'diagram' or 'zoom'
+//   view       which view to open on: 'diagram' or 'travel'
 //   take       which way of drawing the diagram (see TAKES in stage.js)
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,13 +23,13 @@ import { createStage, TAKES } from './stage.js';
 import { createZoom } from './zoom.js';
 import Info from './Info.jsx';
 import Source from './Source.jsx';
-import { LEVELS } from './levels.js';
+import { LEVELS, START } from './levels.js';
 import { TITLE } from './meta.js';
 import './reality-map.css';
 
 const VIEWS = [
   ['diagram', 'Diagram'],
-  ['zoom', 'Zoom'],
+  ['travel', 'Travel'],
 ];
 
 export default function RealityMap({
@@ -41,29 +42,34 @@ export default function RealityMap({
 }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  const [view, setView] = useState(firstView === 'zoom' ? 'zoom' : 'diagram');
-  const [selected, setSelected] = useState(-1);
+  // 'zoom' was the travel view's name before, and may be in old links.
+  const [view, setView] = useState(
+    firstView === 'travel' || firstView === 'zoom' ? 'travel' : 'diagram',
+  );
+  const [selected, setSelected] = useState(START);
   // The level in hand goes with you from one view to the other.
   const carried = useRef(-1);
   carried.current = selected;
+  // Whether the view showing has been touched yet. Until it has, a tip on
+  // how to use it sits under the name.
   const [moved, setMoved] = useState(false);
   // Which level the info sheet is open on, or -1 for shut.
   const [about, setAbout] = useState(-1);
   const [source, setSource] = useState(false);
   const [failed, setFailed] = useState(false);
   const known = TAKES[take] ? take : 'lattice';
-  const zooming = view === 'zoom';
+  const travelling = view === 'travel';
 
   useEffect(() => {
     let stage = null;
+    setMoved(false);
     const onSelect = (level) => {
       setSelected(level);
-      // The tip on how to zoom has done its work once the camera has moved.
-      if (zooming) setMoved(true);
+      setMoved(true);
     };
     try {
       const canvas = canvasRef.current;
-      if (zooming) {
+      if (travelling) {
         stage = createZoom({ canvas, level: carried.current, onSelect });
       } else {
         stage = createStage({ canvas, take: known, onSelect });
@@ -81,7 +87,7 @@ export default function RealityMap({
       stage?.destroy();
       stageRef.current = null;
     };
-  }, [known, zooming]);
+  }, [known, travelling]);
 
   const step = useCallback((by) => stageRef.current?.step(by), []);
 
@@ -105,6 +111,7 @@ export default function RealityMap({
       if (!act) return;
       event.preventDefault();
       act();
+      setMoved(true);
     },
     [step],
   );
@@ -113,7 +120,7 @@ export default function RealityMap({
 
   return (
     <div
-      className={`reality-map reality-map--${zooming ? 'zoom' : known}${
+      className={`reality-map reality-map--${travelling ? 'travel' : known}${
         fill ? ' reality-map--fill' : ''
       }${className ? ` ${className}` : ''}`}
       tabIndex={0}
@@ -125,6 +132,7 @@ export default function RealityMap({
         ref={canvasRef}
         className="reality-map-canvas"
         aria-hidden="true"
+        onPointerDown={() => setMoved(true)}
       />
 
       {/* What the canvas shows, for a reader who can't see it. */}
@@ -169,7 +177,7 @@ export default function RealityMap({
           className="reality-map-step"
           onClick={() => step(-1)}
           disabled={selected === 0}
-          aria-label={zooming ? 'Zoom out a level' : 'The level above'}
+          aria-label={travelling ? 'Travel out a level' : 'The level above'}
         >
           <span aria-hidden="true">↑</span>
         </button>
@@ -188,9 +196,11 @@ export default function RealityMap({
               Drag to turn it. Pick a level by its name.
             </span>
           )}
-          {zooming && !moved && (
+          {level && !moved && (
             <span className="reality-map-hint reality-map-tip">
-              Pinch, scroll or drag up and down to zoom.
+              {travelling
+                ? 'Pinch, scroll or drag up and down to travel.'
+                : 'Drag to turn it. Pick a level by its name.'}
             </span>
           )}
         </p>
@@ -199,7 +209,7 @@ export default function RealityMap({
           className="reality-map-step"
           onClick={() => step(1)}
           disabled={selected === LEVELS.length - 1}
-          aria-label={zooming ? 'Zoom in a level' : 'The level below'}
+          aria-label={travelling ? 'Travel in a level' : 'The level below'}
         >
           <span aria-hidden="true">↓</span>
         </button>

@@ -4,7 +4,7 @@
 // The diagram is three triangles of circles, each row named: Multiverse at
 // the top, Country at the foot of the first triangle, Cell at the foot of the
 // second, and "(?)" three times at the foot of the third. Here it has two
-// views: the diagram as tetrahedra that can be turned, and a zoom that rides
+// views: the diagram as tetrahedra that can be turned, and Travel, which rides
 // through every level, each one a drawing of the thing it names.
 //
 // Nothing of it is in this file, or anywhere under src/. It is a package of
@@ -26,7 +26,7 @@ import { EXPERIMENTING_PATH } from '../lib/experiments.js';
 export default function RealityMapPage() {
   const navigate = useNavigate();
   const exit = useCallback(() => navigate(EXPERIMENTING_PATH), [navigate]);
-  // ?view=zoom opens on the zoom. While more than one way of drawing the
+  // ?view=travel opens on Travel. While more than one way of drawing the
   // diagram is being tried, ?take= picks one.
   const [params] = useSearchParams();
 
