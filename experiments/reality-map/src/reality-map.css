@@ -136,10 +136,15 @@
   pointer-events: auto;
 }
 
+/* "Info", for the original diagram, just left of the views. It is drawn as
+   a link, like the way out, so it doesn't read as a third view. */
+.reality-map-source {
+  margin-left: auto;
+}
+
 /* The switch between the two views: two words, the one showing underlined. */
 .reality-map-views {
   display: flex;
-  margin-left: auto;
   pointer-events: auto;
 }
 
@@ -151,29 +156,6 @@
 .reality-map-view[aria-pressed='true'] {
   color: var(--map-ink);
   text-decoration-color: currentColor;
-}
-
-/* On a phone there is no room for it beside the other two, so it takes a
-   line of its own under them and the drawing starts a little lower. */
-.reality-map-react {
-  flex-basis: 100%;
-  justify-content: flex-end;
-  min-height: 36px;
-}
-
-.reality-map--react {
-  --map-top: 86px;
-}
-
-@media (min-width: 701px) {
-  .reality-map-react {
-    flex-basis: auto;
-    min-height: 44px;
-  }
-
-  .reality-map--react {
-    --map-top: 52px;
-  }
 }
 
 .reality-map-link:hover {
@@ -197,13 +179,13 @@
   pointer-events: none;
 }
 
-/* The zoom draws right to the edges, so the name at the foot gets a wash of
+/* Travel draws right to the edges, so the name at the foot gets a wash of
    paper behind it, the full width of the window, to stay readable. */
-.reality-map--zoom .reality-map-foot {
+.reality-map--travel .reality-map-foot {
   padding-top: 28px;
 }
 
-.reality-map--zoom .reality-map-foot::before {
+.reality-map--travel .reality-map-foot::before {
   content: '';
   position: absolute;
   inset: 0 -100vw;
@@ -374,10 +356,28 @@
   text-decoration-color: currentColor;
 }
 
+/* The original is small and the point of its sheet, so the sheet is let
+   grow to show it whole where the window allows, at its own size. */
+.reality-map-info--source {
+  max-height: min(92dvh, 48rem);
+}
+
+.reality-map-original {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 16px;
+  border: 1px solid var(--map-rule);
+}
+
 @media (min-width: 701px) {
   .reality-map-info {
     inset: 0;
     margin: auto;
     border-bottom: 1px solid var(--map-ink);
+  }
+
+  .reality-map-info--source {
+    width: fit-content;
   }
 }

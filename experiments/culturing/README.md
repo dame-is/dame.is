@@ -171,14 +171,14 @@ the six stylesheets alongside, and point the two files at the copies.
 ```jsx
 import Culturing from '@dame-is/culturing';
 
-<Culturing fill onExit={leave} exitLabel="dame.is" reactHref="/…#react" />;
+<Culturing fill onExit={leave} exitLabel="dame.is" />;
 ```
 
 `fill` gives it the whole window, as dame.is (where the site draws none of
 its own bars round it) and the standalone build do. Without it, it is a block
 of a page as tall as the window, a plain wheel scrolls the page, and it offers
-to go full screen. `onExit` and `exitLabel` are the way back out, and
-`reactHref` where to say what you made of it, when the page round it has them.
+to go full screen. `onExit` and `exitLabel` are the way back out, when the
+page round it has one.
 
 It reads and writes `?plate=…` in the address through `react-router`, so it
 has to be rendered inside a Router, on a page that has the site's base styles.

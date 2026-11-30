@@ -97,7 +97,7 @@ directly. The root's `npm test` and `npm run lint` cover the experiments too.
    the lockfile.
 3. **Give it a page on the site.** A file in `src/pages/` and a lazy route
    for it at `/experimenting/<name>/demo` in `src/App.jsx`. An experiment takes the whole window: render it
-   alone, hand it a way back out and the address of its reactions, the way
+   alone, hand it a way back out, the way
    [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) and
    [`src/pages/Culturing.jsx`](../src/pages/Culturing.jsx) do, and add its
    name to `BUILT_IN_EXPERIMENTS` (with `immersive: true`) so the site stands

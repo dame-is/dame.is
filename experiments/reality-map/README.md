@@ -2,7 +2,7 @@
 
 A diagram of what is inside what, from the multiverse down to strings and
 three question marks, in two views. **Diagram** is the drawing itself, lifted
-off the page so it can be turned around. **Zoom** is what the drawing is
+off the page so it can be turned around. **Travel** is what the drawing is
 about: one track through all twenty-eight levels, with the camera riding it
 from a foam of universes down into a person, a cell, an atom and whatever
 strings are made of.
@@ -25,7 +25,12 @@ is the tip of the third: Organelle down to Quarks & Gluons, then "Strings (?)"
 and three rows named only "(?)". Each circle is joined to the two below it.
 
 The names and their order are the diagram's, kept as they are
-([`src/levels.js`](src/levels.js)). Who drew it isn't recorded here yet.
+([`src/levels.js`](src/levels.js)). Who drew it, and where it first
+appeared, isn't known. It was found on
+[Are.na](https://are.na/block/17869064), which had it from an image hosted on
+Twitter. A copy is kept here at its own size, 295×552
+([`src/original.jpg`](src/original.jpg)), and "Info", beside the views,
+shows it with a link to that block (`src/Source.jsx`).
 
 ## The diagram view
 
@@ -48,9 +53,10 @@ Using it:
 - Drag sideways to turn it. Let go and it coasts back to a slow turn of its
   own.
 - Drag up or down to tilt it, and see the rows from above or below.
-- Tap a name, or slide a finger down the names, to pick a level. Its row fills
-  in and its name is shown large at the foot. The two arrow buttons step up
-  and down a level.
+- It opens with Planet picked, as Travel opens at Planet. Tap a name, or
+  slide a finger down the names, to pick another. Its row fills in and its
+  name is shown large at the foot. The two arrow buttons step up and down a
+  level. Until it is touched, a tip on how to use it sits under the name.
 - Keys: up and down step through the levels, left and right turn it, Escape
   lets go of the level.
 
@@ -58,7 +64,7 @@ With `prefers-reduced-motion` it doesn't turn by itself. Nothing is drawn
 while the tab is hidden. The levels are also in the document as an ordered
 list, for a screen reader.
 
-## The zoom view
+## The travel view
 
 Each level is a line drawing of one thing, made to fit a ball of radius 1
 ([`src/scenes.js`](src/scenes.js)). A drawing has an outline, which is how
@@ -72,7 +78,7 @@ with land on it; and so on down.
 The camera ([`src/zoom.js`](src/zoom.js)) does one thing: it heads for that
 part until it fills the view, or backs out again. Where it is on the track is
 one number, 0 at the multiverse and 27 at the last question mark. It opens at
-Person, in the middle, so there is somewhere to go both ways.
+Planet, which everyone knows, with somewhere to go both ways.
 
 - Drag or scroll down to go down a level and up to go up one, the same way
   the two arrow buttons point. Pinch works too: spread to go in. Let go and
@@ -88,8 +94,9 @@ go round their star (the near ones quickest), and the string vibrates. With
 `prefers-reduced-motion` nothing moves by itself and a change of level is a
 cut, not a ride.
 
-Switching views keeps the level: pick Galaxy on the diagram, switch, and the
-zoom opens at the galaxy.
+Switching views keeps the level: pick Galaxy on the diagram, switch, and
+Travel opens at the galaxy. Nothing is kept between visits: a page loaded
+afresh starts at Planet.
 
 ## What a level is
 
@@ -119,7 +126,7 @@ sheet credits them. That licence, not this repo's, covers `src/articles.js`.
 
 ### What it draws, and what it makes up
 
-The diagram names kinds of thing, not particular ones, and the zoom has to
+The diagram names kinds of thing, not particular ones, and Travel has to
 draw one of each. Where that meant choosing, this is what was chosen:
 
 | level                           | drawn as                                                                                          |
@@ -168,19 +175,14 @@ along with the `take` prop and the reading of `?take=` in
 ```jsx
 import RealityMap from '@dame-is/reality-map';
 
-<RealityMap
-  fill
-  onExit={leave}
-  exitLabel="dame.is"
-  reactHref="/somewhere#react"
-/>;
+<RealityMap fill onExit={leave} exitLabel="dame.is" />;
 ```
 
 `fill` takes the whole window. `onExit` and `exitLabel` give it a "Back to …"
-button, and `reactHref` a "Say what you make of it" link. `view="zoom"` opens
-on the zoom (`?view=zoom` in the address does the same in the standalone
-build and on the site). It brings its own stylesheet and reads none of the
-host's, and depends on nothing but React.
+button. `view="travel"` opens on Travel (`?view=travel` in the address does
+the same in the standalone build and on the site; `zoom`, its old name, still
+works). It brings its own stylesheet and reads none of the host's, and
+depends on nothing but React.
 
 ## What hasn't been checked
 
@@ -191,7 +193,7 @@ pinch feels under a thumb and how fast it draws there are unknown. A phone
 turned on its side gets the diagram's whole column squeezed into the short
 side, with the names too small to read; that layout hasn't been designed yet.
 
-The science in the zoom is from memory, not checked against sources. The
+The science in Travel is from memory, not checked against sources. The
 order of the levels is the diagram's and the drawings are schematic, but the
 two ratios quoted above (galaxy to star system, atom to nucleus) are
 round figures that should be checked before anyone leans on them.

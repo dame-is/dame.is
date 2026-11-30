@@ -1,4 +1,4 @@
-// The view that zooms: one track from the multiverse down to the question
+// The view that travels: one track from the multiverse down to the question
 // marks, with the camera riding it. Not React; RealityMap.jsx mounts this on
 // the canvas in place of the diagram (stage.js) and listens the same way.
 //
@@ -11,14 +11,13 @@
 // filled in, so nothing has to be sorted: every stroke is thrown into one
 // of a dozen shades of ink and each shade is stroked once.
 
-import { LEVELS } from './levels.js';
+import { LEVELS, START } from './levels.js';
 import { buildScenes } from './scenes.js';
 import { TAU, clamp, mix, parseColor, smooth } from './ink.js';
 
 const SHADES = 12;
 const IDLE_SPIN = 0.1; // radians a second, when nobody is holding it
 const TOP_SPEED = 5; // levels a second, on a long ride
-const HOME = LEVELS.findIndex((l) => l.name === 'Person');
 
 export function createZoom({ canvas, level = -1, onSelect } = {}) {
   const scenes = buildScenes();
@@ -30,7 +29,7 @@ export function createZoom({ canvas, level = -1, onSelect } = {}) {
     typeof matchMedia === 'function' &&
     matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const start = level >= 0 ? Math.min(level, last) : HOME;
+  const start = level >= 0 ? Math.min(level, last) : START;
   const view = {
     yaw: 0.5,
     spin: still ? 0 : IDLE_SPIN,

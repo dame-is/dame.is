@@ -53,3 +53,6 @@ export const LEVELS = Object.freeze(
     ),
   ),
 );
+
+/** Where both views open: Planet, with plenty above it and below. */
+export const START = LEVELS.findIndex((l) => l.name === 'Planet');

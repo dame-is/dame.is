@@ -8,7 +8,8 @@ Items marked *(inferred)* are Claude's reading of the experiments already here, 
 
 - The demo is at `/experimenting/<name>/demo`, one tap from the experiment's own page. Opening it puts it in the whole window. None of the site's chrome or page layout is drawn round it: no bars, no dock, no page title and intro above it.
 - That is three things in code: the component takes a `fill` prop, its page in `src/pages/` renders it alone, and its entry in `BUILT_IN_EXPERIMENTS` has `immersive: true` (README, "Adding one", step 3). [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) is the plainest example.
-- With the site's chrome gone, the experiment carries its own way out. The component takes `onExit` and `exitLabel` and keeps "Back to dame.is" where it can always be reached. It takes `reactHref` and links to it ("Say what you make of it") when the page has one to give. *(inferred from Culturing and Sunfarming, which take the same props)*
+- With the site's chrome gone, the experiment carries its own way out. The component takes `onExit` and `exitLabel` and keeps "Back to dame.is" where it can always be reached. *(inferred from Culturing and Sunfarming, which take the same props)*
+- The demo has no link for reacting to it. Reactions belong on the experiment's own page.
 - The atmospheric workbench predates this and still sits in a page of the site. Don't copy that unless I ask for it.
 
 ## Its share image
@@ -40,4 +41,5 @@ Items marked *(inferred)* are Claude's reading of the experiments already here, 
 
 - What I asked for when the fourth experiment (Reality map) was added, 2026-11-29: experiments open full screen without the site's chrome and layout, and are designed for mobile first and desktop second unless I say otherwise.
 - What I asked for when the bench got its plates and each experiment its own page, 2026-11-29: every demo has a share image, and the experiment's page can show it.
+- What I asked for on 2026-11-30: the demos don't link to reactions ("Say what you make of it").
 - Everything marked *(inferred)* is Claude's, from the existing experiments and my design guide.

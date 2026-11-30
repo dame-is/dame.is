@@ -7,23 +7,11 @@
 //
 // `fill` gives it the whole window, as the site and the standalone build do;
 // without it, it is a block of a page and offers to go full screen.
-// `onExit` and `exitLabel` are the way back out, and `reactHref` where to
-// say what you made of it, when the page round it has them.
+// `onExit` and `exitLabel` are the way back out, when the page round it has
+// one.
 
 import Workbench from './Workbench.jsx';
 
-export default function Culturing({
-  fill = false,
-  onExit = null,
-  exitLabel,
-  reactHref = null,
-}) {
-  return (
-    <Workbench
-      fill={fill}
-      onExit={onExit}
-      exitLabel={exitLabel}
-      reactHref={reactHref}
-    />
-  );
+export default function Culturing({ fill = false, onExit = null, exitLabel }) {
+  return <Workbench fill={fill} onExit={onExit} exitLabel={exitLabel} />;
 }
