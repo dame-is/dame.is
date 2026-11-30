@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERIC_WORKBENCH_PATH,
   CULTURING_PATH,
+  FLATLAND_PATH,
   REALITY_MAP_PATH,
   SUNFARMING_PATH,
   EXPERIMENT_PAGE_PATHS,
@@ -397,11 +398,13 @@ describe('an experiment that is a page of this site', () => {
     expect(SUNFARMING_PATH).toBe('/experimenting/sunfarming/demo');
     expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench/demo');
     expect(REALITY_MAP_PATH).toBe('/experimenting/reality-map/demo');
+    expect(FLATLAND_PATH).toBe('/experimenting/flatland/demo');
     expect(EXPERIMENT_PAGE_PATHS).toEqual([
       CULTURING_PATH,
       SUNFARMING_PATH,
       ATMOSPHERIC_WORKBENCH_PATH,
       REALITY_MAP_PATH,
+      FLATLAND_PATH,
     ]);
   });
 
@@ -418,6 +421,7 @@ describe('an experiment that is a page of this site', () => {
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/demo/')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/culturing/demo')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/reality-map/demo')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/flatland/demo')).toBe(true);
     // The bench, an experiment's own page and the atmospheric workbench all
     // keep the site round them.
     expect(isImmersiveExperimentPath('/experimenting')).toBe(false);
@@ -462,7 +466,7 @@ describe('an experiment that is a page of this site', () => {
       experiment('3ccc', { title: 'R', draft: true, url: 'https://dame.is/experimenting/reality-map/demo' }),
       experiment('3ddd', { title: 'Elsewhere', url: 'https://example.com/' }),
     ];
-    expect(names(records)).toEqual(['atmospheric-workbench']);
+    expect(names(records)).toEqual(['atmospheric-workbench', 'flatland']);
   });
 
   it('fills in a record for one from what its package says', () => {

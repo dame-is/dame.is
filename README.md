@@ -258,7 +258,8 @@ A `draft` is the owner's alone. The page's own title and intro are its
 An experiment's `url` can be anywhere. A demo that is built into this site
 runs under its experiment's page, at `/experimenting/{name}/demo`, as
 [Culturing](#culturing), [Sunfarming](#sunfarming), the
-[atmospheric workbench](#atmospheric-workbench) and [Reality map](#reality-map) do.
+[atmospheric workbench](#atmospheric-workbench), [Reality map](#reality-map)
+and [Flatland](#flatland) do.
 (Until 2026-11-29 the demos were at `/experimenting/{name}`. That address is
 now the experiment's page, and forwards to the demo while no experiment has
 taken it.) A demo opens full screen, with none of
@@ -478,6 +479,33 @@ canvas with no 3D engine, so its chunk is small. Its
 drawings are built, what Travel makes up and how far it is from scale, the
 three ways of drawing the diagram that are being compared (`?take=`), and
 what has not been checked.
+
+## Flatland
+
+`/experimenting/flatland/demo` is a small game after Edwin Abbott's _Flatland_
+(1884). You start as a point with nowhere to go, and become a line, a square,
+a cube and something past a cube. Each of the five levels ends at something
+that cannot be passed from inside it (a neighbour on a line, a house with no
+door, a closed box), and the next dimension up is the way past. In Flatland
+you see what a Flatlander sees: one line, brighter where things are near.
+There is also a small town to roam freely, from above, from inside one of its
+figures, or from Space as the Sphere.
+
+The book ranks its figures by class and makes its women Lines. The game names
+figures for their shapes and nothing else.
+
+It is the fifth [experiment](#experimenting) built into the site and takes
+the whole window, as [Sunfarming](#sunfarming) and [Reality map](#reality-map)
+do. It carries the way back out ("Back to dame.is"), which goes to the
+experiment's own page once it has one
+([`src/pages/Flatland.jsx`](src/pages/Flatland.jsx)).
+
+It is a package of its own, [`experiments/flatland/`](experiments/flatland/),
+which the site imports as `@dame-is/flatland`. It is drawn on a 2D canvas with
+no dependencies beyond React, so its chunk is small. It is laid out as a phone
+game is, with a stick and the controls along the bottom, and on a desk it is
+played with the keys. How it plays, what is from the book and what is guessed,
+and how it is built are in its [README](experiments/flatland/README.md).
 
 ## Newsletter
 

@@ -33,6 +33,7 @@
     "@aturi.to/waypoints": "^0.1.4",
     "@dame-is/atmospheric-workbench": "*",
     "@dame-is/culturing": "*",
+    "@dame-is/flatland": "*",
     "@dame-is/reality-map": "*",
     "@dame-is/sunfarming": "*",
     "@vercel/analytics": "^2.0.1",

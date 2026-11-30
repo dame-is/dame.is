@@ -110,6 +110,13 @@ export const PAGES = {
     desc: 'A diagram of what is inside what, from the multiverse down to strings and three question marks. Turn the diagram around, or zoom through every level of it, from a foam of universes down into a person, a cell and an atom.',
     nsid: 'is.dame.experiment',
   },
+  // The fifth (experiments/flatland): a game that climbs through the dimensions.
+  '/experimenting/flatland/demo': {
+    label: 'experimenting',
+    title: 'Flatland — dame.is experimenting',
+    desc: 'A small game after Edwin Abbott’s book of 1884: start as a point with nowhere to go, then become a line, a square, a cube and something past a cube, one dimension at a time. Or roam a small town of Flatland as you like.',
+    nsid: 'is.dame.experiment',
+  },
   '/curating': {
     label: 'curating',
     title: 'dame.is curating',

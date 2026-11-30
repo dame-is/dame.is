@@ -117,6 +117,8 @@ const AtmosphericWorkbench = lazy(
 // Lazy like the rest of the experiments, though this one is light: a diagram
 // drawn on a 2D canvas.
 const RealityMap = lazy(recoverable(() => import('./pages/RealityMap.jsx')));
+// And a game on a 2D canvas, after Edwin Abbott's Flatland.
+const Flatland = lazy(recoverable(() => import('./pages/Flatland.jsx')));
 // Lazy: the quick-edit sheet and the edit-mode bar are the owner's alone. See
 // OwnerTools.
 const EditSheet = lazy(() => import('./components/EditSheet.jsx'));
@@ -492,6 +494,9 @@ export default function App() {
                   {/* A diagram of what is inside what, turned into something
                       that turns (experiments/reality-map). The whole window. */}
                   <Route path="/experimenting/reality-map/demo" element={<RealityMap />} />
+                  {/* A game that climbs from a point to a fourth dimension
+                      (experiments/flatland). The whole window. */}
+                  <Route path="/experimenting/flatland/demo" element={<Flatland />} />
                   <Route path="/experimenting/:slug" element={<Experiment />} />
                   {/* The roster is Ratioed's, and lives under Ratioed. This is
                       the short address for it, the way /guestbook above is the
