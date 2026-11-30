@@ -34,19 +34,24 @@ export function experimentPath(rkey) {
  * Its experiment record points its "Try it" here. The second is
  * /experimenting/sunfarming, a small game about building a solar farm on an
  * island. The third is /experimenting/atmospheric-workbench, a sky on a
- * bench: clouds to shape, and halos and rainbows traced a ray at a time.
+ * bench: clouds to shape, and halos and rainbows traced a ray at a time. The
+ * fourth is /experimenting/flatland, a game that climbs from a point to a
+ * fourth dimension, after Edwin Abbott's book.
  *
  * Each is a package of its own under experiments/ (experiments/culturing,
- * experiments/sunfarming, experiments/atmospheric-workbench) that the site
- * only imports; see experiments/README.md for that arrangement.
+ * experiments/sunfarming, experiments/atmospheric-workbench,
+ * experiments/flatland) that the site only imports; see experiments/README.md
+ * for that arrangement.
  */
 export const CULTURING_PATH = `${EXPERIMENTING_PATH}/culturing`;
 export const SUNFARMING_PATH = `${EXPERIMENTING_PATH}/sunfarming`;
 export const ATMOSPHERIC_WORKBENCH_PATH = `${EXPERIMENTING_PATH}/atmospheric-workbench`;
+export const FLATLAND_PATH = `${EXPERIMENTING_PATH}/flatland`;
 export const EXPERIMENT_PAGE_PATHS = Object.freeze([
   CULTURING_PATH,
   SUNFARMING_PATH,
   ATMOSPHERIC_WORKBENCH_PATH,
+  FLATLAND_PATH,
 ]);
 
 const withoutTrailingSlash = (pathname) => String(pathname || '').replace(/\/+$/, '');
@@ -62,7 +67,11 @@ export function isExperimentPagePath(pathname) {
  * (no bars, no dock, no inspect layer; App.jsx asks this to decide), and the
  * experiment carries the way back out itself.
  */
-export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([SUNFARMING_PATH, CULTURING_PATH]);
+export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([
+  SUNFARMING_PATH,
+  CULTURING_PATH,
+  FLATLAND_PATH,
+]);
 
 export function isImmersiveExperimentPath(pathname) {
   return IMMERSIVE_EXPERIMENT_PATHS.includes(withoutTrailingSlash(pathname));

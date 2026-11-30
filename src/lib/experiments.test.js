@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATMOSPHERIC_WORKBENCH_PATH,
   CULTURING_PATH,
+  FLATLAND_PATH,
   SUNFARMING_PATH,
   EXPERIMENT_PAGE_PATHS,
   IMMERSIVE_EXPERIMENT_PATHS,
@@ -324,12 +325,17 @@ describe('an experiment that is a page of this site', () => {
     // And the third (experiments/atmospheric-workbench).
     expect(ATMOSPHERIC_WORKBENCH_PATH).toBe('/experimenting/atmospheric-workbench');
     expect(isExperimentPagePath('/experimenting/atmospheric-workbench')).toBe(true);
+    // And the fourth (experiments/flatland).
+    expect(FLATLAND_PATH).toBe('/experimenting/flatland');
+    expect(isExperimentPagePath('/experimenting/flatland')).toBe(true);
+    expect(isExperimentPagePath('/flatland')).toBe(false);
   });
 
   it('takes the whole window when it is a game or a workbench, and only then', () => {
     expect(isImmersiveExperimentPath('/experimenting/sunfarming')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/sunfarming/')).toBe(true);
     expect(isImmersiveExperimentPath('/experimenting/culturing')).toBe(true);
+    expect(isImmersiveExperimentPath('/experimenting/flatland')).toBe(true);
     // The bench, a record's page and the other built-in experiment all keep
     // the site round them.
     expect(isImmersiveExperimentPath('/experimenting')).toBe(false);

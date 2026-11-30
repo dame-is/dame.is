@@ -16,6 +16,7 @@ and it runs.
 | [`culturing/`](culturing/)                         | A workbench of simulated petri dishes.                                            | `/experimenting/culturing`             |
 | [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming`            |
 | [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench` |
+| [`flatland/`](flatland/)                           | A game that climbs from a point to a fourth dimension, and a town to roam.        | `/experimenting/flatland`              |
 
 ## How it fits together
 
@@ -66,7 +67,7 @@ own, as Sunfarming does.
 From the repo root:
 
 ```
-npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182)
+npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, flatland :5183)
 npm test -w @dame-is/sunfarming         # its own tests
 npm run build -w @dame-is/sunfarming    # standalone build, into its dist/
 npm run dev                              # the site, with every experiment embedded

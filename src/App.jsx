@@ -113,6 +113,8 @@ const Sunfarming = lazy(recoverable(() => import('./pages/Sunfarming.jsx')));
 const AtmosphericWorkbench = lazy(
   recoverable(() => import('./pages/AtmosphericWorkbench.jsx')),
 );
+// Lazy, like the rest: a game nobody who came for the feed should fetch.
+const Flatland = lazy(recoverable(() => import('./pages/Flatland.jsx')));
 // Lazy: the quick-edit sheet and the edit-mode bar are the owner's alone. See
 // OwnerTools.
 const EditSheet = lazy(() => import('./components/EditSheet.jsx'));
@@ -481,6 +483,10 @@ export default function App() {
                     path="/experimenting/atmospheric-workbench"
                     element={<AtmosphericWorkbench />}
                   />
+                  {/* And a fourth: a game that climbs from a point to a fourth
+                      dimension (experiments/flatland). It takes the whole
+                      window: see `immersive` above. */}
+                  <Route path="/experimenting/flatland" element={<Flatland />} />
                   <Route path="/experimenting/:rkey" element={<Experiment />} />
                   {/* The roster is Ratioed's, and lives under Ratioed. This is
                       the short address for it, the way /guestbook above is the

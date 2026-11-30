@@ -65,12 +65,14 @@ the one it replaces, and "Take it back" deletes it.
 
 An experiment's `url` can point anywhere. When the thing to try is a page of
 this site, the page lives under the bench, in the place an experiment's record
-key would be. There are three: `/experimenting/culturing`, a bench of simulated
+key would be. There are four: `/experimenting/culturing`, a bench of simulated
 petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
 `/experimenting/sunfarming`, a small game about a solar farm
-([`experiments/sunfarming/`](../experiments/sunfarming/)), and
+([`experiments/sunfarming/`](../experiments/sunfarming/)),
 `/experimenting/atmospheric-workbench`, a sky on a bench
-([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)).
+([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)),
+and `/experimenting/flatland`, a game that climbs through the dimensions
+([`experiments/flatland/`](../experiments/flatland/)).
 
 - The path is listed in `EXPERIMENT_PAGE_PATHS` in
   [`src/lib/experiments.js`](../src/lib/experiments.js). The router gives it
@@ -92,8 +94,9 @@ petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
   down. The game is handed a way back out instead, which goes to its record's
   page (found the same way, `useExperimentForPage`) so that leaving the game
   lands on its reactions, or to the bench until there is a record.
-  [`src/pages/Sunfarming.jsx`](../src/pages/Sunfarming.jsx) is the one there
-  is.
+  [`src/pages/Sunfarming.jsx`](../src/pages/Sunfarming.jsx) and
+  [`src/pages/Flatland.jsx`](../src/pages/Flatland.jsx) are the two there
+  are.
 
 The experiment itself is a package of its own under
 [`experiments/`](../experiments/), which the site imports and nothing more;

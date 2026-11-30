@@ -103,6 +103,13 @@ export const PAGES = {
     desc: 'A sky on a bench: shape a cloud on a turntable, put ice crystals in the air and see which halos they make of the sun, and send light through a prism, a crystal and a raindrop. Every halo is traced a ray at a time.',
     nsid: 'is.dame.experiment',
   },
+  // The fourth (experiments/flatland): a climb through the dimensions.
+  '/experimenting/flatland': {
+    label: 'experimenting',
+    title: 'Flatland — dame.is experimenting',
+    desc: 'A small game after Edwin Abbott’s book of 1884: start as a point with nowhere to go, then become a line, a square, a cube and something past a cube, one dimension at a time. Or roam a small town of Flatland as you like.',
+    nsid: 'is.dame.experiment',
+  },
   '/curating': {
     label: 'curating',
     title: 'dame.is curating',

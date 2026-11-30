@@ -200,8 +200,9 @@ A `draft` is the owner's alone. The page's own title and intro are its
 
 An experiment's `url` can be anywhere. One that is built into this site lives
 under the bench, as [`/experimenting/culturing`](#culturing),
-[`/experimenting/sunfarming`](#sunfarming) and
-[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) do. A built-in experiment is a
+[`/experimenting/sunfarming`](#sunfarming),
+[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) and
+[`/experimenting/flatland`](#flatland) do. A built-in experiment is a
 project of its own in [`experiments/`](experiments/), with its own
 `package.json`, dependencies and standalone build, which the site only imports;
 [`experiments/README.md`](experiments/README.md) is how that works, how to add
@@ -382,6 +383,37 @@ the clouds and the ray table work is in its
 tests hold it to and what has not been checked. It is dressed in the site's
 kit, and borrows that through one file
 ([`src/host.js`](experiments/atmospheric-workbench/src/host.js)).
+
+## Flatland
+
+`/experimenting/flatland` is a small game after Edwin Abbott's _Flatland_
+(1884). You start as a point with nowhere to go, and become a line, a square,
+a cube and something past a cube. Each of the five levels ends at something
+that cannot be passed from inside it (a neighbour on a line, a house with no
+door, a closed box), and the next dimension up is the way past. In Flatland
+you see what a Flatlander sees: one line, brighter where things are near.
+There is also a small town to roam freely, from above, from inside one of its
+figures, or from Space as the Sphere.
+
+The book ranks its figures by class and makes its women Lines. The game names
+figures for their shapes and nothing else.
+
+It is the fourth [experiment](#experimenting) built into the site, and like
+[Sunfarming](#sunfarming) it is a game, so it takes the whole window: the
+site draws none of its own interface there, and hands the game a way back out
+([`src/pages/Flatland.jsx`](src/pages/Flatland.jsx)).
+
+The game is a package of its own,
+[`experiments/flatland/`](experiments/flatland/), which the site imports as
+`@dame-is/flatland`. It has no dependencies beyond React, brings its own
+stylesheet, and is its own chunk, never warmed. It is laid out as a phone game
+is, with a stick and the controls along the bottom, and on a desk it is played
+with the keys. How it plays, what is from the book and what is guessed, and
+how it is built are in its [README](experiments/flatland/README.md).
+
+It is listed at `/experimenting` once an `is.dame.experiment` record points
+its `url` at `https://dame.is/experimenting/flatland`. Until then the page is
+there but the bench doesn't link to it.
 
 ## Newsletter
 

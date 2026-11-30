@@ -39,6 +39,7 @@ export const LLMS_SURFACES = [
   '/experimenting/culturing',
   '/experimenting/sunfarming',
   '/experimenting/atmospheric-workbench',
+  '/experimenting/flatland',
   '/curating',
   '/posting',
   '/logging',

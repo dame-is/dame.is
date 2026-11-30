@@ -67,6 +67,7 @@ export const STATIC_ROUTE_PATTERNS = [
   '/experimenting/culturing',
   '/experimenting/sunfarming',
   '/experimenting/atmospheric-workbench',
+  '/experimenting/flatland',
   '/experimenting/:rkey',
   '/participants',
   '/colophon',
