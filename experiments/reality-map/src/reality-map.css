@@ -136,10 +136,25 @@
   pointer-events: auto;
 }
 
+/* The button for the original diagram, just left of the views. */
+.reality-map-source {
+  justify-content: center;
+  width: 44px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--map-soft);
+}
+
+.reality-map-source svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
 /* The switch between the two views: two words, the one showing underlined. */
 .reality-map-views {
   display: flex;
-  margin-left: auto;
   pointer-events: auto;
 }
 
@@ -351,10 +366,28 @@
   text-decoration-color: currentColor;
 }
 
+/* The original is small and the point of its sheet, so the sheet is let
+   grow to show it whole where the window allows, at its own size. */
+.reality-map-info--source {
+  max-height: min(92dvh, 48rem);
+}
+
+.reality-map-original {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 16px;
+  border: 1px solid var(--map-rule);
+}
+
 @media (min-width: 701px) {
   .reality-map-info {
     inset: 0;
     margin: auto;
     border-bottom: 1px solid var(--map-ink);
+  }
+
+  .reality-map-info--source {
+    width: fit-content;
   }
 }

@@ -25,7 +25,12 @@ is the tip of the third: Organelle down to Quarks & Gluons, then "Strings (?)"
 and three rows named only "(?)". Each circle is joined to the two below it.
 
 The names and their order are the diagram's, kept as they are
-([`src/levels.js`](src/levels.js)). Who drew it isn't recorded here yet.
+([`src/levels.js`](src/levels.js)). Who drew it, and where it first
+appeared, isn't known. It was found on
+[Are.na](https://are.na/block/17869064), which had it from an image hosted on
+Twitter. A copy is kept here at its own size, 295×552
+([`src/original.jpg`](src/original.jpg)), and the button beside the views
+shows it with a link to that block (`src/Source.jsx`).
 
 ## The diagram view
 

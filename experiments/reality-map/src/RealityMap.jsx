@@ -7,7 +7,9 @@
 // Neither is React. This mounts whichever is showing on one canvas, lays
 // the few controls over it, and keeps a list of the levels in the document
 // for anyone not looking at the canvas. The name of the level in hand, at
-// the foot, opens a sheet saying what that level is (Info.jsx).
+// the foot, opens a sheet saying what that level is (Info.jsx), and the
+// button beside the views one showing the diagram it is drawn from
+// (Source.jsx).
 //
 //   fill       take the whole window, as the site and the standalone build
 //              do, instead of sitting in a page at the stylesheet's height
@@ -20,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createStage, TAKES } from './stage.js';
 import { createZoom } from './zoom.js';
 import Info from './Info.jsx';
+import Source from './Source.jsx';
 import { LEVELS } from './levels.js';
 import { TITLE } from './meta.js';
 import './reality-map.css';
@@ -47,6 +50,7 @@ export default function RealityMap({
   const [moved, setMoved] = useState(false);
   // Which level the info sheet is open on, or -1 for shut.
   const [about, setAbout] = useState(-1);
+  const [source, setSource] = useState(false);
   const [failed, setFailed] = useState(false);
   const known = TAKES[take] ? take : 'lattice';
   const zooming = view === 'zoom';
@@ -137,6 +141,19 @@ export default function RealityMap({
             <span aria-hidden="true">←</span> Back to {exitLabel || 'the site'}
           </button>
         )}
+        <button
+          type="button"
+          className="reality-map-link reality-map-source"
+          aria-label="The original diagram"
+          aria-haspopup="dialog"
+          onClick={() => setSource(true)}
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M12 10.5v6.5" />
+            <circle cx="12" cy="7.25" r="0.6" />
+          </svg>
+        </button>
         <div className="reality-map-views" role="group" aria-label="View">
           {VIEWS.map(([key, label]) => (
             <button
@@ -195,6 +212,7 @@ export default function RealityMap({
       </div>
 
       <Info level={about} onClose={() => setAbout(-1)} />
+      <Source open={source} onClose={() => setSource(false)} />
 
       {failed && (
         <p className="reality-map-failed">
