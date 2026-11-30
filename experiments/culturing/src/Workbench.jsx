@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowDownToLine,
   Camera,
@@ -502,7 +502,7 @@ function Holding({ bench, snap, compact }) {
 }
 
 /** What the bench is, how to look at it, and the ways out. */
-function About({ onNotes, onExit, exitLabel, reactHref }) {
+function About({ onNotes, onExit, exitLabel }) {
   return (
     <div className="cult-about">
       <p className="cult-about-pitch">{PITCH}</p>
@@ -530,11 +530,6 @@ function About({ onNotes, onExit, exitLabel, reactHref }) {
         <Button size="sm" onClick={onNotes}>
           What is real here
         </Button>
-        {reactHref && (
-          <Button size="sm" as={Link} to={reactHref}>
-            Say what you make of it
-          </Button>
-        )}
         {onExit && (
           <Button size="sm" variant="text" onClick={onExit}>
             Back to {exitLabel}
@@ -627,14 +622,13 @@ function Sheet({ title, onClose, onBack, tall, children }) {
  * that pull up a sheet. Whatever is laid over the picture is measured and
  * the plates are framed in what it leaves (useInsets).
  *
- * `onExit` and `exitLabel` are the way back out, and `reactHref` where to
- * say what you made of it, when the page round the bench has them.
+ * `onExit` and `exitLabel` are the way back out, when the page round the
+ * bench has one.
  */
 export default function Workbench({
   fill = false,
   onExit = null,
   exitLabel = 'the site',
-  reactHref = null,
 }) {
   const rootRef = useRef(null);
   const stageRef = useRef(null);
@@ -761,7 +755,6 @@ export default function Workbench({
       onNotes={() => setOpen('notes')}
       onExit={onExit}
       exitLabel={exitLabel}
-      reactHref={reactHref}
     />
   );
 

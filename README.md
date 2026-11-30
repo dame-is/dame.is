@@ -349,15 +349,13 @@ is real here".
 A bench is worked with its tools laid over it, so like
 [Sunfarming](#sunfarming) its page takes the whole window and the site draws
 none of its own interface there. The bench carries the way back out ("Back to
-dame.is", under its Culturing menu, or More on a phone), and the page hands
-it the experiment's reactions.
+dame.is", under its Culturing menu, or More on a phone).
 
 It is the first [experiment](#experimenting), and the first that is a page of
 this site rather than a link away from it. The page is built in and has no
 record of its own; what puts it on the bench is an `is.dame.experiment` record
-whose `url` is its address. The page finds that record by the address and
-links to its reactions ("Say what you make of it", under the Culturing
-menu). See
+whose `url` is its address, and reactions are taken on that record's page.
+See
 [Experiments built into the site](lexicons/EXPERIMENTING.md#experiments-built-into-the-site)
 for the convention.
 
@@ -436,8 +434,7 @@ page says which parts are real, and gives its sources, in "What is real here"
 at its foot.
 
 It is the third [experiment](#experimenting) built into the site, and it is a
-page with a bench on it, found and linked to its reactions the way
-[Culturing](#culturing) is.
+page with a bench on it.
 
 The workbench is a package of its own,
 [`experiments/atmospheric-workbench/`](experiments/atmospheric-workbench/),
@@ -468,8 +465,7 @@ repo, under Wikipedia's licence, and not fetched by the page.
 It was first called Nesting, and `/experimenting/nesting` redirects to it.
 It is the fourth [experiment](#experimenting) built into the site and takes
 the whole window, as [Culturing](#culturing) and [Sunfarming](#sunfarming)
-do. It carries the way back out ("Back to dame.is") and, once an
-`is.dame.experiment` record points at it, a link to its reactions.
+do. It carries the way back out ("Back to dame.is").
 
 It is a package of its own, [`experiments/reality-map/`](experiments/reality-map/),
 which the site imports as `@dame-is/reality-map` into one page

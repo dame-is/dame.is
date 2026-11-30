@@ -153,29 +153,6 @@
   text-decoration-color: currentColor;
 }
 
-/* On a phone there is no room for it beside the other two, so it takes a
-   line of its own under them and the drawing starts a little lower. */
-.reality-map-react {
-  flex-basis: 100%;
-  justify-content: flex-end;
-  min-height: 36px;
-}
-
-.reality-map--react {
-  --map-top: 86px;
-}
-
-@media (min-width: 701px) {
-  .reality-map-react {
-    flex-basis: auto;
-    min-height: 44px;
-  }
-
-  .reality-map--react {
-    --map-top: 52px;
-  }
-}
-
 .reality-map-link:hover {
   color: var(--map-ink);
   text-decoration-color: currentColor;

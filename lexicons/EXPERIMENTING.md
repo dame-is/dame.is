@@ -110,16 +110,16 @@ the demo (a 307 at the edge, a redirect in the app).
   as `@dame-is/{name}/og.jpg`). The site's build serves it at
   `/data/experiments/{name}.jpg` (`demoImagePath`; the plugin is in
   `vite.config.js`).
-- The page finds that record by the address (`experimentForPage`, through
-  the hook `useExperimentForPage`) and links to its reactions. Until one is
-  posted it only links back to the bench.
+- The demo doesn't link to reactions; they are taken on the record's page.
+  The site can still find the record by the demo's address
+  (`experimentForPage`, through the hook `useExperimentForPage`), which
+  Sunfarming uses for its way out.
 - A demo takes the whole window, so it has no page round it: its entry in
   `BUILT_IN_EXPERIMENTS` says `immersive: true`, which puts its path in
   `IMMERSIVE_EXPERIMENT_PATHS`, and on such a path `App.jsx` draws
   none of the site's interface (the bars, the dock, the inspect layer, the
   owner's tools) and the site's single-key shortcuts stand down. The
-  experiment is handed a way back out instead, and the address of its
-  reactions once there is a record.
+  experiment is handed a way back out instead.
   [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) is the plainest of
   these. Sunfarming's way out goes to its record's page, so that leaving the
   game lands on its reactions.

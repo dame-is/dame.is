@@ -168,16 +168,11 @@ along with the `take` prop and the reading of `?take=` in
 ```jsx
 import RealityMap from '@dame-is/reality-map';
 
-<RealityMap
-  fill
-  onExit={leave}
-  exitLabel="dame.is"
-  reactHref="/somewhere#react"
-/>;
+<RealityMap fill onExit={leave} exitLabel="dame.is" />;
 ```
 
 `fill` takes the whole window. `onExit` and `exitLabel` give it a "Back to …"
-button, and `reactHref` a "Say what you make of it" link. `view="zoom"` opens
+button. `view="zoom"` opens
 on the zoom (`?view=zoom` in the address does the same in the standalone
 build and on the site). It brings its own stylesheet and reads none of the
 host's, and depends on nothing but React.

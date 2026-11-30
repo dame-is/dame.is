@@ -13,7 +13,6 @@
 //              do, instead of sitting in a page at the stylesheet's height
 //   onExit     a way back out: a button that calls this. `exitLabel` names
 //              where it goes ("Back to <exitLabel>").
-//   reactHref  where to say what you made of it, if the host has somewhere
 //   view       which view to open on: 'diagram' or 'zoom'
 //   take       which way of drawing the diagram (see TAKES in stage.js)
 
@@ -34,7 +33,6 @@ export default function RealityMap({
   fill = false,
   onExit = null,
   exitLabel,
-  reactHref = null,
   view: firstView = 'diagram',
   take = 'lattice',
   className = '',
@@ -114,7 +112,7 @@ export default function RealityMap({
     <div
       className={`reality-map reality-map--${zooming ? 'zoom' : known}${
         fill ? ' reality-map--fill' : ''
-      }${reactHref ? ' reality-map--react' : ''}${className ? ` ${className}` : ''}`}
+      }${className ? ` ${className}` : ''}`}
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label={TITLE}
@@ -152,11 +150,6 @@ export default function RealityMap({
             </button>
           ))}
         </div>
-        {reactHref && (
-          <a className="reality-map-link reality-map-react" href={reactHref}>
-            Say what you make of it
-          </a>
-        )}
       </div>
 
       <div className="reality-map-foot">

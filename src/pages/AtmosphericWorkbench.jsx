@@ -9,8 +9,7 @@
 // It is an experiment, and its demo lives under the experiment's own page
 // (ATMOSPHERIC_WORKBENCH_PATH in lib/experiments.js).
 // What makes it an entry on the bench is an `is.dame.experiment` record whose
-// "Try it" points here; when there is one, the page finds it by that address
-// and offers the way to its reactions (components/ExperimentPage.jsx).
+// "Try it" points here, and reactions are taken on that record's page.
 //
 // The workbench itself is a package of its own,
 // experiments/atmospheric-workbench. This file is only the page around it.
@@ -21,15 +20,10 @@ import AtmosphericWorkbench, {
   TITLE,
 } from '@dame-is/atmospheric-workbench';
 import ExperimentPage from '../components/ExperimentPage.jsx';
-import { ATMOSPHERIC_WORKBENCH_PATH } from '../lib/experiments.js';
 
 export default function AtmosphericWorkbenchPage() {
   return (
-    <ExperimentPage
-      path={ATMOSPHERIC_WORKBENCH_PATH}
-      title={TITLE}
-      intro={PITCH}
-    >
+    <ExperimentPage title={TITLE} intro={PITCH}>
       <AtmosphericWorkbench />
     </ExperimentPage>
   );
