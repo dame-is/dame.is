@@ -15,7 +15,7 @@
 //              do, instead of sitting in a page at the stylesheet's height
 //   onExit     a way back out: a button that calls this. `exitLabel` names
 //              where it goes ("Back to <exitLabel>").
-//   view       which view to open on: 'diagram' or 'travel'
+//   view       which view to open on: 'travel' (the default) or 'diagram'
 //   take       which way of drawing the diagram (see TAKES in stage.js)
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,15 +36,14 @@ export default function RealityMap({
   fill = false,
   onExit = null,
   exitLabel,
-  view: firstView = 'diagram',
+  view: firstView = 'travel',
   take = 'lattice',
   className = '',
 }) {
   const canvasRef = useRef(null);
   const stageRef = useRef(null);
-  // 'zoom' was the travel view's name before, and may be in old links.
   const [view, setView] = useState(
-    firstView === 'travel' || firstView === 'zoom' ? 'travel' : 'diagram',
+    firstView === 'diagram' ? 'diagram' : 'travel',
   );
   const [selected, setSelected] = useState(START);
   // The level in hand goes with you from one view to the other.

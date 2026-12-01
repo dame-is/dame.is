@@ -7,7 +7,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import RealityMap from '../src/index.js';
 
-// ?view=travel opens on Travel. While more than one way of drawing the
+// ?view=diagram opens on the diagram. While more than one way of drawing the
 // diagram is being tried, ?take= picks one.
 const params = new URLSearchParams(window.location.search);
 

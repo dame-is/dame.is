@@ -26,7 +26,7 @@ import { EXPERIMENTING_PATH } from '../lib/experiments.js';
 export default function RealityMapPage() {
   const navigate = useNavigate();
   const exit = useCallback(() => navigate(EXPERIMENTING_PATH), [navigate]);
-  // ?view=travel opens on Travel. While more than one way of drawing the
+  // ?view=diagram opens on the diagram. While more than one way of drawing the
   // diagram is being tried, ?take= picks one.
   const [params] = useSearchParams();
 

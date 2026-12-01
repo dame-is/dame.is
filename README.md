@@ -458,8 +458,8 @@ triangle is a tetrahedron that can be turned and tilted, and a level can be
 picked by its name. **Travel** rides one track through all the levels: each is a
 line drawing of one thing (a galaxy, a planet, a house, a person, a cell, an
 atom), and each opens out of a part of the one before. Pinch, scroll or drag
-to travel, or use the marks down the edge. Both open at Planet, and switching
-views keeps the level.
+to travel, or use the marks down the edge. It opens on Travel, at Planet, and
+switching views keeps the level.
 In either view, the name of the level in hand opens a sheet with the opening
 of its Wikipedia article and a link to the rest; the excerpts are kept in the
 repo, under Wikipedia's licence, and not fetched by the page. "Info", beside

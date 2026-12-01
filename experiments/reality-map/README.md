@@ -5,7 +5,7 @@ three question marks, in two views. **Diagram** is the drawing itself, lifted
 off the page so it can be turned around. **Travel** is what the drawing is
 about: one track through all twenty-eight levels, with the camera riding it
 from a foam of universes down into a person, a cell, an atom and whatever
-strings are made of.
+strings are made of. It opens on Travel.
 
 ```
 npm run dev      # http://localhost:5183
@@ -179,9 +179,9 @@ import RealityMap from '@dame-is/reality-map';
 ```
 
 `fill` takes the whole window. `onExit` and `exitLabel` give it a "Back to …"
-button. `view="travel"` opens on Travel (`?view=travel` in the address does
-the same in the standalone build and on the site; `zoom`, its old name, still
-works). It brings its own stylesheet and reads none of the host's, and
+button. It opens on Travel; `view="diagram"` opens on Diagram instead
+(`?view=diagram` in the address does the same in the standalone build and on
+the site). It brings its own stylesheet and reads none of the host's, and
 depends on nothing but React.
 
 ## What hasn't been checked
