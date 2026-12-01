@@ -1,0 +1,746 @@
+/* Flatland: the frame the game is drawn in, and the interface laid over it.
+
+   The game brings its whole look with it. Nothing here reads a variable or a
+   font from the page around it, and every rule is scoped under .flatland, so
+   it looks the same embedded in a site as it does on its own.
+
+   Flatland has no colour: light lines on the dark, and the Sphere, which
+   comes from somewhere else, the only thing with any. The canvas reads its
+   colours from the --fl-* properties below (src/flatland.js, readTokens), so
+   they are set once, here.
+
+   It is laid out as a phone game is: one button and a marker at the top, and
+   everything pressed while playing along the bottom, with the words just
+   above that. One typeface throughout.
+
+   A host can set two things from outside:
+     --flatland-height   how tall the game is when embedded
+     --flatland-font     its typeface                                        */
+
+.flatland {
+  --fl-bg: #08090a;
+  --fl-fg: #e3e6e4;
+  --fl-muted: #9aa19d;
+  --fl-rule: #2c302e;
+  --fl-world: #0d0f10;
+  --fl-ink: #e3e6e4;
+  --fl-house: #747c78;
+  --fl-fov: rgba(227, 230, 228, 0.07);
+  --fl-rain: #4a514e;
+  --fl-bandbg: #08090a;
+  --fl-bandfg: #f5f7f5;
+  --fl-sky1: #050607;
+  --fl-sky2: #0d1011;
+  --fl-sph1: #1c3a55;
+  --fl-sph2: #a6cbe6;
+  --fl-panel: #121514;
+  --fl-press: #1d2120;
+  --fl-pad: 12px;
+
+  /* `size`, not `inline-size`: the layout turns on how tall the game is as
+     well as how wide (a phone on its side). The height is always given
+     (below, or by `fill`), so nothing here is sized by its contents. */
+  container: flatland / size;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--flatland-height, clamp(27rem, 80svh, 54rem));
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--fl-bg);
+  color: var(--fl-fg);
+  color-scheme: dark;
+  font: 400 17px/1.35
+    var(
+      --flatland-font,
+      'Iowan Old Style',
+      'Palatino Linotype',
+      Palatino,
+      'Book Antiqua',
+      Georgia,
+      serif
+    );
+  letter-spacing: 0;
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  outline: none;
+}
+
+.flatland *,
+.flatland *::before,
+.flatland *::after {
+  box-sizing: border-box;
+}
+
+/* A page that sets its own prose (a measure, a first-line indent) doesn't
+   get to set the game's. */
+.flatland p,
+.flatland h1,
+.flatland h2,
+.flatland ol {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-indent: 0;
+}
+
+.flatland--fill {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  width: auto;
+  height: auto;
+}
+
+/* Reached with the keyboard, the game says so: its keys only work while it
+   or something in it has the focus. */
+.flatland:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--fl-fg);
+}
+
+.flatland .flatland-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Every drag on the plane is the game's: turning, looking round, moving a
+     figure. */
+  touch-action: none;
+}
+
+/* ---------- the interface ---------- */
+
+.fl-hud {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: max(var(--fl-pad), env(safe-area-inset-top))
+    max(var(--fl-pad), env(safe-area-inset-right))
+    max(var(--fl-pad), env(safe-area-inset-bottom))
+    max(var(--fl-pad), env(safe-area-inset-left));
+  /* The game shows through, and takes every touch that isn't on a control. */
+  pointer-events: none;
+}
+
+.fl-hud button,
+.fl-hud input,
+.fl-stick,
+.fl-scrim,
+.fl-title {
+  pointer-events: auto;
+}
+
+.fl-btn {
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid var(--fl-rule);
+  border-radius: 10px;
+  background: var(--fl-panel);
+  color: var(--fl-fg);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.fl-btn:active:not(:disabled) {
+  background: var(--fl-press);
+}
+
+.fl-btn:disabled {
+  color: var(--fl-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fl-btn[aria-pressed='true'],
+.fl-btn[aria-current] {
+  border-color: var(--fl-fg);
+  box-shadow: inset 0 -2px 0 var(--fl-fg);
+}
+
+/* The one thing to press next. */
+.fl-btn--go:not(:disabled) {
+  border-color: var(--fl-fg);
+  background: var(--fl-fg);
+  color: var(--fl-bg);
+}
+
+.fl-btn--go:active:not(:disabled) {
+  background: var(--fl-muted);
+}
+
+.fl-btn--plain {
+  border-color: transparent;
+  background: none;
+  color: var(--fl-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fl-hud button:focus-visible,
+.fl-hud input:focus-visible {
+  outline: 2px solid var(--fl-fg);
+  outline-offset: 2px;
+}
+
+.fl-list {
+  display: grid;
+  gap: 8px;
+}
+
+/* ---------- top: the menu, and where you are ---------- */
+
+.fl-top {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-top > :first-child {
+  justify-self: start;
+}
+
+.fl-ladder {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fl-rungs {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.fl-rung {
+  width: 16px;
+  height: 16px;
+  color: var(--fl-rule);
+}
+
+.fl-rung.is-reached {
+  color: var(--fl-muted);
+}
+
+.fl-rung.is-here {
+  color: var(--fl-fg);
+}
+
+.fl-views {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* ---------- bottom: the words, then the controls ---------- */
+
+.fl-bottom {
+  grid-row: 3;
+  display: grid;
+  /* One column no wider than the game, whatever is in it. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+/* A fixed height, so a line coming or going moves nothing behind it. A long
+   line grows upward out of it instead. */
+.fl-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 5.4em;
+  text-align: center;
+  text-shadow:
+    0 0 2px var(--fl-bg),
+    0 0 8px var(--fl-bg);
+}
+
+.fl-words--short {
+  height: 1.6em;
+}
+
+.fl-words p {
+  max-width: 30em;
+}
+
+.fl-intro {
+  display: grid;
+  gap: 2px;
+  animation: fl-arrive 0.5s ease both;
+}
+
+.fl-intro strong {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.fl-cap {
+  font-size: 18px;
+  animation: fl-arrive 0.4s ease both;
+}
+
+.fl-cap--tip {
+  padding: 6px 12px;
+  border: 1px solid var(--fl-rule);
+  border-radius: 10px;
+  background: var(--fl-panel);
+  font-size: 16px;
+  text-shadow: none;
+}
+
+.fl-goal {
+  min-height: 1.35em;
+  font-weight: 600;
+}
+
+.fl-dock {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 10px;
+}
+
+.fl-dock-left {
+  justify-self: start;
+}
+
+.fl-dock-right {
+  justify-self: end;
+}
+
+.fl-dock-mid {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+
+.fl-lift {
+  display: grid;
+  gap: 6px;
+  width: 12.5em;
+  max-width: 100%;
+}
+
+.fl-lift .fl-btn {
+  width: 100%;
+}
+
+/* The way up has just opened. */
+.fl-lift .fl-btn--go:not(:disabled) {
+  animation: fl-open 0.7s ease 2;
+}
+
+.fl-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fl-stick {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border: 1px solid var(--fl-rule);
+  border-radius: 50%;
+  background: rgba(18, 21, 20, 0.72);
+  touch-action: none;
+}
+
+.fl-stick--line {
+  height: 64px;
+  border-radius: 32px;
+}
+
+.fl-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  background: var(--fl-fg);
+}
+
+.fl-axes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 54px);
+  gap: 6px;
+}
+
+.fl-hold {
+  min-width: 60px;
+  padding: 0 8px;
+  touch-action: none;
+}
+
+.fl-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  max-width: 24em;
+  color: var(--fl-muted);
+  font-size: 15px;
+  text-shadow:
+    0 0 2px var(--fl-bg),
+    0 0 8px var(--fl-bg);
+}
+
+.fl-kg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fl-kg span {
+  margin-left: 2px;
+}
+
+.fl-keys kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--fl-rule);
+  border-radius: 6px;
+  background: var(--fl-panel);
+  color: var(--fl-fg);
+  font: inherit;
+  font-size: 14px;
+  text-shadow: none;
+}
+
+.fl-keys kbd.is-down {
+  border-color: var(--fl-fg);
+  background: var(--fl-fg);
+  color: var(--fl-bg);
+}
+
+/* ---------- free roam: the tools, and what is chosen ---------- */
+
+.fl-tray {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.fl-sel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  gap: 8px 12px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--fl-rule);
+  border-radius: 12px;
+  background: var(--fl-panel);
+}
+
+.fl-glyph {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.fl-sel-text {
+  display: grid;
+  min-width: 0;
+  max-width: 24em;
+}
+
+.fl-sel-text span {
+  color: var(--fl-muted);
+  font-size: 15px;
+}
+
+.fl-sel-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---------- sheets ---------- */
+
+.fl-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.fl-scrim--clear {
+  background: none;
+}
+
+.fl-sheet {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 30rem);
+  max-height: 84%;
+  overflow: auto;
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+  border: 1px solid var(--fl-rule);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--fl-panel);
+  animation: fl-sheet 0.22s ease both;
+}
+
+.fl-sheet .fl-btn {
+  background: var(--fl-bg);
+}
+
+.fl-sheet .fl-btn--go:not(:disabled) {
+  background: var(--fl-fg);
+}
+
+.fl-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fl-sheet-head h2 {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.fl-sheet-body {
+  display: grid;
+  gap: 14px;
+}
+
+.fl-levels {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.fl-level {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+}
+
+.fl-level .fl-rung {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: inherit;
+}
+
+.fl-level-text {
+  display: grid;
+}
+
+.fl-level-text span {
+  color: var(--fl-muted);
+  font-size: 15px;
+}
+
+.fl-palette {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fl-tile {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  font-size: 15px;
+}
+
+.fl-field {
+  display: grid;
+  gap: 2px;
+}
+
+.fl-field input {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  accent-color: var(--fl-fg);
+  touch-action: pan-y;
+}
+
+.fl-field output {
+  color: var(--fl-muted);
+  font-size: 15px;
+}
+
+/* ---------- the title ---------- */
+
+.fl-title {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
+  background: rgba(8, 9, 10, 0.9);
+  text-align: center;
+}
+
+.fl-title h1 {
+  font-size: clamp(48px, 15cqw, 92px);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.fl-title p {
+  max-width: 24em;
+  color: var(--fl-muted);
+}
+
+.fl-title .fl-list {
+  width: min(100%, 17em);
+  margin-top: 6px;
+}
+
+/* ---------- a desk, or a phone on its side ---------- */
+
+@container flatland (min-width: 700px) {
+  /* A tool's sheet sits in the corner, clear of the town it works on. */
+  .fl-scrim--clear {
+    justify-items: end;
+    padding: 0 var(--fl-pad) var(--fl-pad);
+  }
+
+  .fl-scrim--clear .fl-sheet {
+    width: 22rem;
+    border-bottom: 1px solid var(--fl-rule);
+    border-radius: 16px;
+  }
+}
+
+@container flatland (min-width: 700px) and (min-height: 560px) {
+  .fl-scrim:not(.fl-scrim--clear) {
+    align-items: center;
+  }
+
+  .fl-scrim:not(.fl-scrim--clear) .fl-sheet {
+    border-bottom: 1px solid var(--fl-rule);
+    border-radius: 16px;
+  }
+}
+
+/* On a phone held upright there isn't room for a stick, the way up and down,
+   and the extra directions in one row. Where the extra directions are in
+   play, the way up and down goes above, side by side. */
+@container flatland (max-width: 540px) {
+  .fl-dock--axes {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      'mid mid'
+      'left right';
+  }
+
+  .fl-dock--axes .fl-dock-left {
+    grid-area: left;
+  }
+
+  .fl-dock--axes .fl-dock-mid {
+    grid-area: mid;
+    width: 100%;
+  }
+
+  .fl-dock--axes .fl-dock-right {
+    grid-area: right;
+  }
+
+  .fl-dock--axes .fl-lift {
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  /* Down on the left and Rise on the right, as they read. */
+  .fl-dock--axes .fl-lift .fl-btn--go {
+    order: 1;
+  }
+}
+
+@container flatland (max-width: 420px) {
+  .fl-lift {
+    width: 9.5em;
+  }
+
+  .fl-sel-text span {
+    display: none;
+  }
+}
+
+/* Short and wide: the words give up some of their room. */
+@container flatland (max-height: 460px) {
+  .fl-words {
+    height: 3.6em;
+  }
+
+  .fl-intro strong {
+    font-size: 24px;
+  }
+
+  .fl-stick {
+    width: 96px;
+    height: 96px;
+  }
+
+  .fl-stick--line {
+    height: 56px;
+  }
+}
+
+@keyframes fl-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes fl-open {
+  50% {
+    box-shadow: 0 0 0 6px var(--fl-rule);
+  }
+}
+
+@keyframes fl-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-intro,
+  .fl-cap,
+  .fl-sheet,
+  .fl-lift .fl-btn--go:not(:disabled) {
+    animation: none;
+  }
+}

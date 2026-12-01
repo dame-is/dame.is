@@ -14,12 +14,13 @@ import * as culturing from '@dame-is/culturing/meta';
 import * as sunfarming from '@dame-is/sunfarming/meta';
 import * as atmosphericWorkbench from '@dame-is/atmospheric-workbench/meta';
 import * as realityMap from '@dame-is/reality-map/meta';
+import * as flatland from '@dame-is/flatland/meta';
 import { BUILT_IN_EXPERIMENTS, builtInRecordDraft } from '../lib/experiments.js';
 
 /** Each built-in's own meta, by name. */
 export const BUILT_IN_META = Object.freeze(
   Object.fromEntries(
-    [culturing, sunfarming, atmosphericWorkbench, realityMap].map((meta) => [meta.SLUG, meta]),
+    [culturing, sunfarming, atmosphericWorkbench, realityMap, flatland].map((meta) => [meta.SLUG, meta]),
   ),
 );
 

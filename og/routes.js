@@ -70,6 +70,7 @@ export const STATIC_ROUTE_PATTERNS = [
   '/experimenting/sunfarming/demo',
   '/experimenting/atmospheric-workbench/demo',
   '/experimenting/reality-map/demo',
+  '/experimenting/flatland/demo',
   '/experimenting/:slug',
   '/participants',
   '/colophon',

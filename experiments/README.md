@@ -21,6 +21,7 @@ for the agents that build them.
 | [`sunfarming/`](sunfarming/)                       | A small cel-shaded game about building a solar farm.                              | `/experimenting/sunfarming/demo`            |
 | [`atmospheric-workbench/`](atmospheric-workbench/) | A sky on a bench: clouds to shape, and halos and rainbows traced a ray at a time. | `/experimenting/atmospheric-workbench/demo` |
 | [`reality-map/`](reality-map/)                     | A diagram of what is inside what, to turn around or zoom through level by level.  | `/experimenting/reality-map/demo`           |
+| [`flatland/`](flatland/)                           | A game that climbs from a point to a fourth dimension, after Abbott's _Flatland_. | `/experimenting/flatland/demo`              |
 
 Each experiment also has a page about it at `/experimenting/{slug}`, which is
 its `is.dame.experiment` record: the description, a picture, the button to the
@@ -62,7 +63,7 @@ Two rules keep a folder portable:
   own `package.json` lists. It brings its own styles and reads none of the
   site's tokens or fonts, so it looks the same embedded as it does alone.
 
-Sunfarming and Reality map keep both. Culturing keeps the first and bends the second, on
+Sunfarming, Reality map and Flatland keep both. Culturing keeps the first and bends the second, on
 purpose: it was built as a page of the site and is dressed in the site's kit.
 What it borrows goes through exactly two files (`src/host.js` for four
 components, `standalone/host.css` for the base stylesheets), so the list of
@@ -76,7 +77,7 @@ own, as Sunfarming does.
 From the repo root:
 
 ```
-npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, reality-map :5183)
+npm run dev -w @dame-is/sunfarming      # the experiment alone (:5180; culturing is :5181, atmospheric-workbench :5182, reality-map :5183, flatland :5184)
 npm test -w @dame-is/sunfarming         # its own tests
 npm run build -w @dame-is/sunfarming    # standalone build, into its dist/
 npm run dev                              # the site, with every experiment embedded

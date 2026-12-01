@@ -82,14 +82,16 @@ the one it replaces, and "Take it back" deletes it.
 
 An experiment's `url` can point anywhere. When the thing to try is a page of
 this site, the demo runs under its experiment's page, at
-`/experimenting/{name}/demo`. There are four: `culturing`, a bench of
+`/experimenting/{name}/demo`. There are five: `culturing`, a bench of
 simulated petri dishes ([`experiments/culturing/`](../experiments/culturing/)),
 `sunfarming`, a small game about a solar farm
 ([`experiments/sunfarming/`](../experiments/sunfarming/)),
 `atmospheric-workbench`, a sky on a bench
 ([`experiments/atmospheric-workbench/`](../experiments/atmospheric-workbench/)),
-and `reality-map`, a diagram of what is inside what that can be turned
-around ([`experiments/reality-map/`](../experiments/reality-map/)). They are listed in
+`reality-map`, a diagram of what is inside what that can be turned
+around ([`experiments/reality-map/`](../experiments/reality-map/)), and
+`flatland`, a game that climbs from a point to a fourth dimension
+([`experiments/flatland/`](../experiments/flatland/)). They are listed in
 `BUILT_IN_EXPERIMENTS` in [`src/lib/experiments.js`](../src/lib/experiments.js).
 
 Until 2026-11-29 the demos sat at `/experimenting/{name}`. That is the
@@ -121,8 +123,8 @@ the demo (a 307 at the edge, a redirect in the app).
   owner's tools) and the site's single-key shortcuts stand down. The
   experiment is handed a way back out instead.
   [`src/pages/RealityMap.jsx`](../src/pages/RealityMap.jsx) is the plainest of
-  these. Sunfarming's way out goes to its record's page, so that leaving the
-  game lands on its reactions.
+  these. Sunfarming's and Flatland's way out goes to the record's page, so
+  that leaving the game lands on its reactions.
 - The atmospheric workbench is the exception, from before that was the rule.
   It is a page of the site with the workbench on it, and the page round it is
   [`src/components/ExperimentPage.jsx`](../src/components/ExperimentPage.jsx).
