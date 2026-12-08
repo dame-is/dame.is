@@ -1,7 +1,7 @@
 // Vercel serverless function: keeps the post search index in step with the
 // repo (see api/_lib/postIndex.js). Wired into vercel.json as an hourly cron.
 // Each run picks up new posts, drops deleted ones and moves the slow pass on;
-// on an empty index the runs backfill it, up to 2,500 posts an hour.
+// on an empty index the runs backfill it, up to 1,500 posts an hour.
 // `node scripts/index-posts.mjs` does the same work locally without the limits.
 //
 // Auth: the request must carry `Authorization: Bearer <CRON_SECRET>` (Vercel

@@ -273,7 +273,7 @@ async function indexRecords(records) {
 export async function syncPostIndex({
   listMs = 15_000,
   totalMs = 45_000,
-  maxNew = 2500,
+  maxNew = 1500,
   now = () => Date.now(),
   log = () => {},
 } = {}) {
