@@ -609,7 +609,7 @@ is generated.
   already has, then carries on a slow pass through the rest of the repo from
   where the last run stopped. Each listed page is compared with the index over
   the same range of record keys, which is how deleted posts leave it. An empty
-  index fills itself at up to 1,500 posts an hour, or all at once with
+  index fills itself in two or three hourly runs, or all at once with
   `node scripts/index-posts.mjs`. The logic is in
   [`api/_lib/postIndex.js`](api/_lib/postIndex.js).
 - **Searching.** [`api/search.js`](api/search.js) takes `?q=`, drops Dame's

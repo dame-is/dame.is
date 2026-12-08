@@ -269,11 +269,14 @@ async function indexRecords(records) {
  * embedding, then embeds them in groups, stopping when `totalMs` has passed.
  * The slow pass only moves on once everything it queued is stored, so a run
  * cut short repeats those pages next time instead of skipping their posts.
+ * The defaults fit the cron's five minutes, with room to spare: at about 40
+ * posts a second per group, two groups at a time, an empty index fills in two
+ * or three runs.
  */
 export async function syncPostIndex({
-  listMs = 15_000,
-  totalMs = 45_000,
-  maxNew = 1500,
+  listMs = 30_000,
+  totalMs = 240_000,
+  maxNew = 12_000,
   now = () => Date.now(),
   log = () => {},
 } = {}) {
@@ -329,16 +332,17 @@ export async function syncPostIndex({
     if (!sweep) sweepDone = true;
   }
 
-  // Embed and store, while there's time.
+  // Embed and store, while there's time, two groups at a time so one group's
+  // embedding calls overlap the other's database writes.
   const pending = [...queue.values()];
   let stored = 0;
   let embedded = 0;
-  for (const part of chunk(pending, 250)) {
-    if (now() - started > totalMs) break;
+  await mapLimit(chunk(pending, 250), 2, async (part) => {
+    if (now() - started > totalMs) return;
     embedded += await indexRecords(part);
     stored += part.length;
     log(`stored ${stored}/${pending.length}`);
-  }
+  });
 
   const finished = stored === pending.length;
   const next = { ...state };

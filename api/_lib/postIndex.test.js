@@ -192,7 +192,7 @@ describe('syncPostIndex', () => {
     vi.stubGlobal('fetch', w.fetch);
     w.state.value = { sweepCursor: 'k0200' };
     let t = 0;
-    const report = await syncPostIndex({ now: () => (t += 25_000), totalMs: 45_000 });
+    const report = await syncPostIndex({ now: () => (t += 25_000), listMs: 15_000, totalMs: 45_000 });
     expect(report.finished).toBe(false);
     expect(report.stored).toBeLessThan(report.queued);
     expect(w.state.value.sweepCursor).toBe('k0200');

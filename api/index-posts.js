@@ -1,7 +1,7 @@
 // Vercel serverless function: keeps the post search index in step with the
 // repo (see api/_lib/postIndex.js). Wired into vercel.json as an hourly cron.
 // Each run picks up new posts, drops deleted ones and moves the slow pass on;
-// on an empty index the runs backfill it, up to 1,500 posts an hour.
+// on an empty index the runs backfill it, about 10,000 posts a run.
 // `node scripts/index-posts.mjs` does the same work locally without the limits.
 //
 // Auth: the request must carry `Authorization: Bearer <CRON_SECRET>` (Vercel
@@ -11,7 +11,9 @@
 
 import { syncPostIndex } from './_lib/postIndex.js';
 
-export const config = { maxDuration: 60 };
+// Five minutes: a backfill run uses about four of them, an ordinary hourly run
+// well under one.
+export const config = { maxDuration: 300 };
 
 export default async function handler(req, res) {
   // Fail closed: a run spends embedding money and writes to the database.
