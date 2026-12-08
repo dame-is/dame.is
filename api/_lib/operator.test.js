@@ -276,6 +276,78 @@ describe('the write tools', () => {
     expect(deps.applyPlanToActors.mock.calls[0][3]).toEqual({ by: 'agent' });
   });
 
+  // 2026-12-08: "continue" after a likers-only approval of 75aa8c97 reached
+  // the agent, which had no way to say likers only, so it scanned the post
+  // again as a new plan to add the other 185.
+  it('approves only the likers of a scan, on the same plan', async () => {
+    const deps = fakeDeps();
+    const tools = buildActionTools(ctxFor(), deps);
+    await tools.approve_plan.execute({ code: '3f9a2c1b', who: 'likers' });
+    expect(deps.proposePlan).not.toHaveBeenCalled();
+    expect(deps.applyPlan.mock.calls[0][2]).toEqual([
+      'CONNECTED',
+      'PERIPHERAL',
+      'NOTABLE',
+      'UNKNOWN',
+    ]);
+    expect(deps.applyPlan.mock.calls[0][3]).toEqual({
+      by: 'agent',
+      kinds: ['likers'],
+    });
+    expect(deps.countDecisions.mock.calls[0][1]).toMatchObject({
+      kinds: ['likers'],
+    });
+
+    const narrowed = await tools.approve_plan.execute({
+      code: '3f9a2c1b',
+      bands: ['UNKNOWN'],
+      who: 'likers',
+    });
+    expect(narrowed.error).toBeUndefined();
+    expect(deps.applyPlan.mock.calls[1][2]).toEqual(['UNKNOWN']);
+
+    const mixed = await tools.approve_plan.execute({
+      code: '3f9a2c1b',
+      who: 'likers',
+      label: 'hostile',
+    });
+    expect(mixed.error).toMatch(/exactly one/);
+  });
+
+  it('puts a likers-only approval to dame as the short command', async () => {
+    const deps = fakeDeps({ countDecisions: vi.fn(async () => 185) });
+    const ctx = ctxFor({ said: 'add the likers on 3f9a2c1b', pending: [] });
+    await buildActionTools(ctx, deps).approve_plan.execute({
+      code: '3f9a2c1b',
+      who: 'likers',
+      ask_first: true,
+    });
+    expect(ctx.pending[0].commands).toEqual(['approve 3f9a2c1b likers']);
+    expect(ctx.pending[0].describe).toMatch(
+      /^add 185 of the post's likers from plan 3f9a2c1b/,
+    );
+  });
+
+  it('shows which engagement an approval was limited to, and null when unrecorded', async () => {
+    const deps = fakeDeps({
+      recentPlans: vi.fn(async () => [
+        {
+          ...PLAN,
+          approved_bands: ['UNKNOWN'],
+          totals: { kind: 'everyone', approved_who: ['likers'] },
+        },
+        { ...PLAN, approved_bands: ['UNKNOWN'], totals: { kind: 'everyone' } },
+      ]),
+    });
+    const rows = await buildActionTools(ctxFor(), deps).recent_plans.execute(
+      {},
+    );
+    expect(rows.map((r) => [r.who, r.approvedWho])).toEqual([
+      ['everyone', ['likers']],
+      ['everyone', null],
+    ]);
+  });
+
   it('refuses a code that is not one rather than guessing', async () => {
     const deps = fakeDeps();
     const out = await buildActionTools(ctxFor(), deps).approve_plan.execute({
@@ -644,6 +716,27 @@ describe('checked writes', () => {
     );
     expect(action).toContain(
       'every account in band UNKNOWN or PERIPHERAL (all 14 still waiting in it)',
+    );
+  });
+
+  it('tells the judge an approval takes only the likers', async () => {
+    const deps = fakeDeps({
+      findPlan: vi.fn(async () => ({ ...PLAN, totals: { kind: 'everyone' } })),
+      countDecisions: vi.fn(async (_plan, opts) => (opts?.kinds ? 185 : 460)),
+    });
+    const ctx = ctxFor({
+      checkWrites: true,
+      said: 'continue',
+      plans: ['3f9a2c1b'],
+    });
+    await buildActionTools(ctx, deps).approve_plan.execute({
+      code: '3f9a2c1b',
+      who: 'likers',
+    });
+    const { action } = deps.checkIntent.mock.calls[0][0];
+    expect(action).toMatch(/^Add 185 accounts/);
+    expect(action).toContain(
+      'every account in band CONNECTED or PERIPHERAL or NOTABLE or UNKNOWN that liked the post (185 of the 460 still waiting in it)',
     );
   });
 

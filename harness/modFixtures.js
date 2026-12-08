@@ -210,6 +210,23 @@ const reviews = new Map();
 // ---- plans ------------------------------------------------------------------
 const PLANS = [
   {
+    // A scan of everyone, approved for its likers only.
+    code: '75aa8c97',
+    kind: 'everyone',
+    approvedWho: ['likers'],
+    createdAt: iso(HOUR),
+    approvedAt: iso(HOUR - 60_000),
+    accounts: 1334,
+    added: 500,
+    undone: 0,
+    labelled: 0,
+    hostile: 0,
+    arguing: 0,
+    neutral: 0,
+    via: { band: 500 },
+    note: 'bulk everyone from at://did:plc:fixture0007/app.bsky.feed.post/3mwqat6k4a22e',
+  },
+  {
     code: '94370af5',
     kind: 'everyone',
     createdAt: iso(2 * HOUR),
@@ -674,6 +691,7 @@ export function handleMod(path, body = {}) {
         createdAt: p.createdAt,
         approvedAt: p.approvedAt,
         approvedBands: p.approvedAt ? Object.keys(p.via) : null,
+        approvedWho: p.approvedWho ?? null,
         note: p.note,
         uri: null,
         webUrl: webUrl(p.note),

@@ -76,6 +76,10 @@ describe('answers to a question', () => {
       'do it',
       '👍',
       'yes please',
+      // What dame typed when a batch stopped at the cap, 2026-12-08.
+      'continue',
+      'Keep going.',
+      'do the rest',
     ]) {
       expect(isYes(t)).toBe(true);
     }
@@ -86,6 +90,7 @@ describe('answers to a question', () => {
     // lapses, so "yes but not @x" cannot run the unqualified version.
     expect(isYes('yes but not @x')).toBe(false);
     expect(isYes('what does that mean')).toBe(false);
+    expect(isYes('continue with the reposters')).toBe(false);
   });
 });
 
