@@ -591,32 +591,45 @@ tap follows the link as before.
 ## Search
 
 The search sheet (the magnifier in the bottom bar, or ⌘K / Ctrl+K) finds nav
-pages by name and Dame's Bluesky posts by meaning, across the whole post
-history. Every result is one of Dame's posts, linked to its page here; nothing
-is generated.
+pages by name and everything else on the site by meaning and by exact words:
+Bluesky posts across the whole history, blog posts, portfolio work, logs, moth
+and other observations, songs played, Are.na and photo galleries, experiments
+and section pages. Every result is something Dame made, labelled with the verb
+its feed uses (posting, blogging, mothing…) and linked to its page here;
+nothing is generated.
 
-- **The index.** Each `app.bsky.feed.post` record in the repo has a row in
-  `dameis.post_index` on the atpota.to Supabase project, with an embedding from
+- **The index.** Each searchable record in the repo has a row in
+  `dameis.search_index` on the atpota.to Supabase project: its kind, Dame's
+  words, a few display details, an embedding from
   `openai/text-embedding-3-small` (1024 dimensions) through the Vercel AI
-  Gateway. What gets embedded is the post's text, link card and alt text, plus
-  the post it replies to or quotes, which is the setup that scored best when the
-  options were tested. Only Dame's own words are stored.
-  [`docs/sql/post-search.sql`](docs/sql/post-search.sql) creates it. The
-  `dameis` schema isn't exposed to PostgREST: the API reaches it through
-  `dameis_*` functions that only the service role can call.
-- **Keeping it current.** [`api/index-posts.js`](api/index-posts.js) runs
-  hourly. It lists posts from the PDS newest first until it meets ones it
-  already has, then carries on a slow pass through the rest of the repo from
-  where the last run stopped. Each listed page is compared with the index over
-  the same range of record keys, which is how deleted posts leave it. An empty
-  index fills itself in two or three hourly runs, or all at once with
-  `node scripts/index-posts.mjs`. The logic is in
-  [`api/_lib/postIndex.js`](api/_lib/postIndex.js).
+  Gateway, and a full-text vector for exact words.
+  [`api/_lib/searchSources.js`](api/_lib/searchSources.js) says which
+  collections are indexed and what each record becomes. A post's embedding
+  takes in its link card, alt text, and the post it replies to or quotes, but
+  only Dame's own words are stored; the sheet fetches the other post live from
+  Bluesky. [`docs/sql/search-index.sql`](docs/sql/search-index.sql) creates
+  the table. The `dameis` schema isn't exposed to PostgREST: the API reaches it
+  through `dameis_*` functions that only the service role can call.
+- **Keeping it current.** [`api/index-search.js`](api/index-search.js) runs
+  hourly. For each collection it lists records from the PDS newest first until
+  it meets ones it already has, and every six hours it also makes a slow pass
+  through the rest, picking up from where the last run stopped. Each listed
+  page is compared with the index over the same range of record keys, which is
+  how deleted records leave it. An empty index fills itself in three or four
+  hourly runs, or all at once with `node scripts/index-search.mjs`. The logic
+  is in [`api/_lib/searchIndex.js`](api/_lib/searchIndex.js).
 - **Searching.** [`api/search.js`](api/search.js) takes `?q=`, drops Dame's
   name from the query ("what does Dame think about X" is a question about X),
-  embeds it and returns the closest posts. Answers are cached at the edge for
-  an hour per query, and an uncached one costs one embedding call of a few
-  tokens.
+  and asks the database for the 60 or so items closest in meaning plus the best
+  exact-word matches. A reranker (`cohere/rerank-v3.5`, served through Amazon
+  Bedrock, the one reranker on the gateway that meets the team's
+  zero-data-retention setting) then scores them against the query and drops
+  the ones that don't answer it. `kinds`, `replies=0` and `sort=new` narrow
+  and order the results. Answers are cached at the edge for an hour per URL.
+  An uncached search costs an embedding call of a few tokens and a reranker
+  call of about 0.2 cents. Reranker calls are capped per day
+  (`SEARCH_RERANK_DAILY_CAP`, 500 unless set); past the cap, or if the
+  reranker fails, results keep the database's own order with a looser cutoff.
 
 Needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_GATEWAY_API_KEY` and
 `CRON_SECRET`, all set on the Vercel project.

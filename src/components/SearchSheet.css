@@ -102,55 +102,87 @@
   margin-left: 0;
 }
 
-/* Results: the matching nav pages, then posts. The list scrolls on its own so
-   the field stays put above it while the arrow keys walk down. */
+/* Results. The list scrolls on its own so the field stays put above it
+   while the arrow keys walk down. */
 .search-sheet-results {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: min(28rem, 52dvh);
+  max-height: min(30rem, 54dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--rule);
 }
 
+.search-sheet-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* The last answer stays up, dimmed, while the next one loads. */
-.search-sheet-results.is-stale {
+.search-sheet-results.is-stale,
+.search-e-preview.is-stale {
   opacity: 0.55;
 }
 
-.search-sheet-result {
+.search-row {
+  position: relative;
+  border-bottom: 1px solid var(--rule);
+}
+
+.search-row.is-active {
+  background: var(--page-edge);
+}
+
+.search-row-link {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.2rem;
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--rule);
+  min-height: 2.75rem;
   color: var(--ink);
   text-decoration: none;
 }
 
-.search-sheet-result.is-active {
-  background: var(--page-edge);
-}
-
-.search-sheet-result:focus-visible {
+.search-row-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.search-sheet-page {
-  font-family: var(--sans);
+.search-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.search-page-label {
   font-size: var(--text-base);
   color: var(--accent);
 }
 
-.search-sheet-date {
-  font-family: var(--mono);
-  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
-  color: var(--ink-faint);
+.search-page-text,
+.search-sub {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.35;
 }
 
-.search-sheet-text {
+.search-words {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.search-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.search-text {
   font-family: var(--serif);
   font-size: var(--text-base);
   line-height: 1.4;
@@ -160,6 +192,456 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.search-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* What a reply answers: one quiet line above Dame's words. */
+.search-context {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.search-context-who {
+  color: var(--ink-faint);
+}
+
+.search-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 0.2rem;
+  padding: 0.3rem;
+  border: 1px solid var(--rule);
+  max-width: 26rem;
+}
+
+.search-link img {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: cover;
+  flex: none;
+}
+
+.search-link-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-link-title {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-link-host {
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-faint);
+}
+
+.search-pictures {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+}
+
+.search-pictures img {
+  height: 3rem;
+  width: auto;
+  max-width: 5rem;
+  object-fit: cover;
+  background: var(--page-edge);
+}
+
+.search-pictures.is-square img {
+  width: 3.5rem;
+  height: 3.5rem;
+  max-width: none;
+}
+
+.search-pictures.is-square img + img {
+  display: none;
+}
+
+.search-pictures.is-large {
+  flex-wrap: wrap;
+}
+
+.search-pictures.is-large img {
+  height: 7rem;
+  max-width: 12rem;
+}
+
+.search-bsky {
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-faint);
+}
+
+.search-bsky:hover,
+.search-bsky:focus-visible {
+  color: var(--accent);
+}
+
+/* In a list row the Bluesky link sits beside the row's own link (one link
+   can't hold another), on the caption line at the right. */
+.search-sheet-results .search-bsky {
+  position: absolute;
+  right: var(--space-3);
+  top: var(--space-2);
+  line-height: 1.6;
+}
+
+/* Toggle words used by several layouts. */
+.search-a-filters button,
+.search-b-head button,
+.search-b-narrowed button,
+.search-b-sort button,
+.search-c-bar button,
+.search-d-tabs button {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0.35rem 0.1rem;
+  min-height: 2rem;
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.search-a-filters button[aria-pressed='true'],
+.search-b-sort button[aria-pressed='true'],
+.search-d-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+/* A: the ledger -------------------------------------------------------- */
+
+.search-a-filters {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  align-items: center;
+}
+
+.search-a-sep {
+  width: 1px;
+  height: 1rem;
+  background: var(--rule);
+}
+
+.search-a-row .search-row-link {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: baseline;
+}
+
+.search-a-verb,
+.search-a-date,
+.search-b-label,
+.search-b-date,
+.search-c-caption,
+.search-d-caption,
+.search-e-verb,
+.search-e-date,
+.search-e-caption {
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-faint);
+}
+
+.search-a-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+/* Under the date in the right-hand column. */
+.search-a-row .search-bsky {
+  top: calc(var(--space-2) + 1.4rem);
+}
+
+.search-a-row.has-aside .search-row-link {
+  min-height: 3.75rem;
+}
+
+@media (max-width: 34rem) {
+  .search-a-row .search-row-link {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'verb date' 'body body';
+    row-gap: 0.15rem;
+  }
+  .search-a-verb {
+    grid-area: verb;
+  }
+  .search-a-date {
+    grid-area: date;
+  }
+  .search-a-body,
+  .search-a-row .search-page {
+    grid-area: body;
+  }
+  .search-a-row .search-bsky {
+    top: var(--space-2);
+  }
+  .search-a-row.has-aside .search-row-link {
+    min-height: 2.75rem;
+  }
+  /* One line of filters that scrolls sideways rather than three. */
+  .search-a-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .search-a-sep {
+    flex: none;
+  }
+}
+
+/* B: grouped by kind --------------------------------------------------- */
+
+.search-b-group {
+  border-bottom: 1px solid var(--rule);
+}
+
+.search-b-group:last-child {
+  border-bottom: none;
+}
+
+.search-b-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
+.search-b-row {
+  border-bottom: none;
+}
+
+.search-b-row .search-row-link {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.search-b-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.search-b-narrowed,
+.search-b-sort {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  font-size: var(--text-sm);
+}
+
+/* C: stacked, filters behind a button ----------------------------------- */
+
+.search-c-bar {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.search-c-toggle {
+  color: var(--ink) !important;
+}
+
+.search-c-panel {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.search-c-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.1rem var(--space-3);
+}
+
+.search-c-panel label {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 2rem;
+}
+
+.search-c-order {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.search-c-row .search-row-link {
+  padding-bottom: var(--space-3);
+}
+
+/* D: kind tabs, pictures first ------------------------------------------ */
+
+.search-d-tabs {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.search-d-sort {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-muted);
+  background: var(--page);
+  border: 1px solid var(--rule);
+  padding: 0.25rem;
+}
+
+.search-d-row .search-row-link {
+  flex-direction: row;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.search-d-thumb {
+  flex: none;
+  width: 3.5rem;
+}
+
+.search-d-thumb .search-pictures {
+  margin: 0;
+}
+
+.search-d-thumb.is-empty {
+  height: 1px;
+}
+
+.search-d-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+/* E: list and preview --------------------------------------------------- */
+
+.search-e-filters {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.search-e-filters select {
+  font-family: var(--serif);
+  font-size: var(--text-sm);
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--rule);
+  padding: 0.3rem;
+  min-height: 2.25rem;
+}
+
+.search-c-panel input,
+.search-e-filters input {
+  accent-color: var(--accent);
+}
+
+.search-e-filters label {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.search-e-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.search-e-row .search-row-link {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: baseline;
+}
+
+.search-e-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-e-preview {
+  display: none;
+}
+
+@media (min-width: 48rem) {
+  .search-e-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    border-top: 1px solid var(--rule);
+  }
+  .search-e-split .search-sheet-results {
+    border-top: none;
+    border-right: 1px solid var(--rule);
+  }
+  .search-e-row .search-row-link {
+    grid-template-columns: 6rem minmax(0, 1fr);
+  }
+  .search-e-date {
+    display: none;
+  }
+  .search-e-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    max-height: min(30rem, 54dvh);
+    overflow-y: auto;
+  }
+  .search-e-actions {
+    display: flex;
+    gap: var(--space-4);
+    align-items: baseline;
+    margin-top: var(--space-2);
+  }
+  .search-e-actions a:first-child {
+    color: var(--accent);
+  }
+}
+
+@media (max-width: 34rem) {
+  .search-e-row .search-row-link {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+  }
+  .search-e-date {
+    display: none;
+  }
 }
 
 /* The sheet draws its own clear button; hide the browser's. */
