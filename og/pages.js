@@ -19,13 +19,13 @@
 
 export const SITE = {
   domain: 'dame.is',
-  tagline: 'An atmospheric website built atop the AT Protocol.',
+  tagline: 'You can see everything dame.is up to on their personal website, built on the AT Protocol.',
 };
 
 export const DEFAULT = {
   label: '',
   title: 'dame.is',
-  desc: 'An atmospheric website by dame, built atop the AT Protocol.',
+  desc: 'You can see everything dame.is up to on their personal website, built on the AT Protocol.',
   nsid: 'is.dame.page',
 };
 
@@ -33,7 +33,7 @@ export const PAGES = {
   '/': {
     label: '',
     title: 'dame.is',
-    desc: 'An atmospheric personal website — statuses, posts, blogs, listens, and creations, interleaved and built atop the AT Protocol.',
+    desc: 'You can see everything dame.is up to on their personal website, built on the AT Protocol.',
     nsid: 'is.dame.page',
   },
   '/themself': {
