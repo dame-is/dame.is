@@ -67,6 +67,36 @@ const BATCH = 50;
 const shortCode = (uuid) => uuid.replace(/-/g, '').slice(0, 8);
 
 /**
+ * The command that repeats a band approval. "approve 75aa8c97 likers" rather
+ * than every band spelled out in front of the kind: the long form read as more
+ * than likers to the person it was meant to reassure.
+ */
+export function approveCommand(code, bands, kinds = null) {
+  const whole = BANDS.filter((b) => b !== 'PROTECTED').every((b) =>
+    bands.includes(b),
+  );
+  const words = kinds?.length && whole ? kinds : [...bands, ...(kinds || [])];
+  return `approve ${code} ${words.join(',')}`;
+}
+
+/**
+ * Which engagements a plan's band approvals have covered, for its row.
+ *
+ * approved_bands says which bands and never said "likers only", so a scan of
+ * everyone approved for its likers read back as everyone, and the agent told
+ * dame that reposters "may have gone on" when none had (75aa8c97, 2026-12-08).
+ * It grows rather than being replaced, so a narrow approval after a wide one
+ * cannot hide the wide one. null when a band approval from before this was
+ * recorded makes the answer unknown: nothing is claimed rather than a guess.
+ */
+export function approvedWho(plan, kinds) {
+  const before = plan?.totals?.approved_who;
+  if (plan?.approved_bands?.length && !Array.isArray(before)) return null;
+  if (!kinds?.length || before?.includes('everyone')) return ['everyone'];
+  return [...new Set([...(before || []), ...kinds])];
+}
+
+/**
  * The `approved_via` for a write, given who asked for it.
  *
  * `by` is null for a typed command and 'agent' when agent mode called the
@@ -321,7 +351,7 @@ export async function applyPlan(
     };
   }
 
-  const again = `approve ${shortCode(plan.id)} ${[...wanted, ...(kinds || [])].join(',')}`;
+  const again = approveCommand(shortCode(plan.id), wanted, kinds);
   const slice = pending.slice(0, PER_APPROVAL);
   const { added, failed, rateLimited, already } = await writeRows(
     agent,
@@ -339,28 +369,34 @@ export async function applyPlan(
     };
   }
 
+  // Only with the totals in hand: the column is written whole, and a plan read
+  // without it would lose its post, its counts and its kind.
+  const who = plan.totals ? approvedWho(plan, kinds) : null;
   await update(
     'plan',
     { eq: { id: plan.id } },
     {
       approved_at: plan.approved_at || new Date().toISOString(),
       approved_bands: wanted,
+      ...(who ? { totals: { ...plan.totals, approved_who: who } } : {}),
     },
   );
 
   const remaining = pending.length - added - already - failed;
+  const summary =
+    `Added ${added} to the list${failed ? `, ${failed} failed` : ''}.` +
+    alreadyNote(already) +
+    (remaining ? ` ${remaining} left.` : '');
   return {
     ok: true,
     added,
     failed,
     already,
     remaining,
-    message:
-      `Added ${added} to the list${failed ? `, ${failed} failed` : ''}.` +
-      alreadyNote(already) +
-      (remaining
-        ? ` ${remaining} left. Send "${again}" again to continue.`
-        : ''),
+    // What finishes the job, for a caller that can offer it as a yes.
+    next: remaining ? again : null,
+    summary,
+    message: summary + (remaining ? ` Send "${again}" again to continue.` : ''),
   };
 }
 
@@ -492,18 +528,20 @@ export async function applyPlanToTriage(
     via: viaFor(`triage:${label}`, by),
   });
   const remaining = pending.length - added - already - failed;
+  const again = `approve ${shortCode(plan.id)} ${label}`;
+  const summary =
+    `Added ${added} that a model read as ${label}.` +
+    alreadyNote(already) +
+    (remaining ? ` ${remaining} left.` : '');
   return {
     ok: true,
     added,
     failed,
     already,
     remaining,
-    message:
-      `Added ${added} that a model read as ${label}.` +
-      alreadyNote(already) +
-      (remaining
-        ? ` ${remaining} left, send "approve ${shortCode(plan.id)} ${label}" again.`
-        : ''),
+    next: remaining ? again : null,
+    summary,
+    message: summary + (remaining ? ` Send "${again}" again.` : ''),
   };
 }
 

@@ -88,8 +88,16 @@ const graph = {
 vi.mock('./graphFacts.js', () => graph);
 vi.mock('./listWrite.js', () => ({ listUri: () => LIST }));
 
-const { undoPlan, lastActedPlan, findPlan, historyFor } =
-  await import('./bulkPlan.js');
+const {
+  undoPlan,
+  lastActedPlan,
+  findPlan,
+  historyFor,
+  applyPlan,
+  approveCommand,
+  approvedWho,
+} = await import('./bulkPlan.js');
+const { update } = await import('./modDb.js');
 
 /** The bot's repo: rkey -> subject. */
 let repo;
@@ -325,5 +333,142 @@ describe('history', () => {
       plan: { note: 'block @b.test' },
     });
     expect(db.reads.filter((r) => r.table === 'plan')).toHaveLength(1);
+  });
+});
+
+describe('approving the likers of a scan', () => {
+  const PLAN_C = '75aa8c97-0000-4000-8000-000000000003';
+  const FOUR = ['UNKNOWN', 'PERIPHERAL', 'NOTABLE', 'CONNECTED'];
+  const POST = 'at://did:plc:author/app.bsky.feed.post/3abc';
+  const writer = () => ({
+    session: { did: 'did:plc:bot' },
+    com: {
+      atproto: {
+        repo: {
+          applyWrites: vi.fn(async ({ writes }) => ({
+            data: {
+              results: writes.map((_, i) => ({
+                uri: `at://did:plc:bot/app.bsky.graph.listitem/rk${i}`,
+              })),
+            },
+          })),
+        },
+      },
+    },
+  });
+  const scanned = (n, kind) =>
+    Array.from({ length: n }, (_, i) => ({
+      plan_id: PLAN_C,
+      did: `did:plc:${kind}${String(i).padStart(4, '0')}`,
+      band: 'UNKNOWN',
+      acted_at: null,
+      engaged: [kind],
+      already_listed: false,
+    }));
+
+  it('adds only likers, offers the rest in the short form, and records likers only', async () => {
+    db.decision = [...scanned(501, 'like'), ...scanned(3, 'repost')];
+    const plan = {
+      id: PLAN_C,
+      approved_at: null,
+      approved_bands: null,
+      totals: { kind: 'everyone', uri: POST },
+    };
+
+    const out = await applyPlan(writer(), plan, FOUR, { kinds: ['likers'] });
+
+    expect(out).toMatchObject({
+      added: 500,
+      remaining: 1,
+      next: 'approve 75aa8c97 likers',
+      summary: 'Added 500 to the list. 1 left.',
+    });
+    expect(out.message).toBe(
+      'Added 500 to the list. 1 left. Send "approve 75aa8c97 likers" again to continue.',
+    );
+    expect(
+      db.decision.filter((r) => r.engaged.includes('repost') && r.acted_at),
+    ).toEqual([]);
+    expect(update).toHaveBeenLastCalledWith(
+      'plan',
+      { eq: { id: PLAN_C } },
+      expect.objectContaining({
+        approved_bands: FOUR,
+        totals: { kind: 'everyone', uri: POST, approved_who: ['likers'] },
+      }),
+    );
+  });
+
+  it('offers nothing to continue when nothing is left', async () => {
+    db.decision = scanned(3, 'like');
+    const out = await applyPlan(
+      writer(),
+      { id: PLAN_C, totals: { kind: 'everyone' } },
+      FOUR,
+      { kinds: ['likers'] },
+    );
+    expect(out).toMatchObject({ added: 3, remaining: 0, next: null });
+    expect(out.message).toBe('Added 3 to the list.');
+  });
+
+  it('leaves the totals alone when the plan was read without them', async () => {
+    db.decision = scanned(2, 'like');
+    await applyPlan(writer(), { id: PLAN_C }, FOUR, { kinds: ['likers'] });
+    expect(update.mock.lastCall[2]).not.toHaveProperty('totals');
+  });
+});
+
+describe('the command that continues an approval', () => {
+  it('names the kind alone when every band is in it', () => {
+    expect(
+      approveCommand(
+        '75aa8c97',
+        ['UNKNOWN', 'PERIPHERAL', 'NOTABLE', 'CONNECTED'],
+        ['likers'],
+      ),
+    ).toBe('approve 75aa8c97 likers');
+  });
+
+  it('keeps the bands when they narrow it, and when there is no kind', () => {
+    expect(approveCommand('75aa8c97', ['UNKNOWN'], ['likers'])).toBe(
+      'approve 75aa8c97 UNKNOWN,likers',
+    );
+    expect(approveCommand('75aa8c97', ['UNKNOWN', 'PERIPHERAL'])).toBe(
+      'approve 75aa8c97 UNKNOWN,PERIPHERAL',
+    );
+  });
+});
+
+describe('what the approvals of a plan covered', () => {
+  const approved = (who) => ({
+    approved_bands: ['UNKNOWN'],
+    totals: { approved_who: who },
+  });
+
+  it('starts from the first approval, and a cancelled plan counts as unapproved', () => {
+    expect(approvedWho({ totals: {} }, ['likers'])).toEqual(['likers']);
+    expect(approvedWho({ approved_bands: [], totals: {} }, null)).toEqual([
+      'everyone',
+    ]);
+  });
+
+  it('grows, and a narrow approval never hides a wide one', () => {
+    expect(approvedWho(approved(['likers']), ['reposters'])).toEqual([
+      'likers',
+      'reposters',
+    ]);
+    expect(approvedWho(approved(['likers']), null)).toEqual(['everyone']);
+    expect(approvedWho(approved(['everyone']), ['likers'])).toEqual([
+      'everyone',
+    ]);
+  });
+
+  it('claims nothing about a plan approved before this was recorded', () => {
+    expect(
+      approvedWho(
+        { approved_bands: ['UNKNOWN'], totals: { kind: 'everyone' } },
+        ['likers'],
+      ),
+    ).toBe(null);
   });
 });

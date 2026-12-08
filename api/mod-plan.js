@@ -160,6 +160,7 @@ export async function plans({ before = null, kind = 'all' } = {}) {
       createdAt: p.created_at,
       approvedAt: p.approved_at,
       approvedBands: p.approved_bands,
+      approvedWho: p.totals?.approved_who ?? null,
       note: p.note,
       uri: p.totals?.uri ?? null,
       // The at:// URI answers "which record"; this answers "what was it".

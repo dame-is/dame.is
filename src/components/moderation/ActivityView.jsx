@@ -46,6 +46,18 @@ function planTitle(p) {
   return 'Direct action';
 }
 
+/**
+ * "likers only" when a scan's band approvals were limited to some of the
+ * people on it, else null. Without it a scan of everyone approved for its
+ * likers reads as everyone.
+ */
+function approvedOnly(p) {
+  const who = p.approvedWho;
+  if (!who?.length || who.includes('everyone')) return null;
+  if (who.length === 1 && who[0] === p.kind) return null;
+  return `${who.map((k) => (KIND_LABEL[k] || k).toLowerCase()).join(', ')} only`;
+}
+
 /** The three labels as a proportional bar, with the numbers beside it. */
 function LabelBar({ hostile = 0, arguing = 0, neutral = 0 }) {
   const total = hostile + arguing + neutral;
@@ -101,6 +113,11 @@ function PlanCard({ p, onOpen }) {
             </span>
           )}
           {!p.approvedAt && <Tag tone="muted">not acted on</Tag>}
+          {approvedOnly(p) && (
+            <Tag title="What the band approvals on this scan were limited to">
+              {approvedOnly(p)}
+            </Tag>
+          )}
         </span>
         {p.labelled > 0 && <LabelBar {...p} />}
         {via.length > 0 && (

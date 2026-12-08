@@ -1101,9 +1101,13 @@ export function parseQuick(
   return author ? { action, actor: author, fromPost: true, raw } : null;
 }
 
-/** "yes", "go ahead", 👍: a reply to a question the bot just asked. */
+/**
+ * "yes", "go ahead", 👍: a reply to a question the bot just asked. "continue"
+ * and its kin are here because a batch that stops at the cap asks whether to
+ * add the rest, and "continue" is what dame typed when it did.
+ */
 const YES =
-  /^(y|ya|yes|yep|yeah|yup|ok|okay|k|sure|confirm|confirmed|do it|go|go ahead|go for it|please|please do|yes please|yes do it|do both|both|all of them|add them|block them|👍|✅|👌)[\s.!]*$/iu;
+  /^(y|ya|yes|yep|yeah|yup|ok|okay|k|sure|confirm|confirmed|do it|go|go ahead|go for it|go on|please|please do|yes please|yes do it|do both|both|all of them|add them|block them|continue|keep going|carry on|the rest|do the rest|add the rest|👍|✅|👌)[\s.!]*$/iu;
 /** "no", "leave it", 👎. */
 const NO =
   /^(n|no|nope|nah|cancel|stop|don'?t|do not|never ?mind|nvm|leave it|skip|skip it|no thanks|👎|❌)[\s.!]*$/iu;
