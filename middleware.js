@@ -28,6 +28,7 @@ import { pageMeta, PAGES, SITE, cleanPath, segsFor } from './og/pages.js';
 import {
   recordMeta,
   albumMeta,
+  blockMeta,
   isAlbumPath,
   isSubscribePath,
   isExperimentPagePath,
@@ -50,6 +51,7 @@ import { pageJsonLd, jsonLdScript } from './og/jsonld.js';
 import { ME_DID, COLLECTIONS, BLOG_PUBLICATION, PORTFOLIO_PUBLICATION } from './src/config.js';
 import { nsidConfig } from './src/lib/verbRegistry.js';
 import { QUOTE_PARAM, quoteHref } from './src/lib/quote.js';
+import { builtInAtPath, demoImagePath, demoPath } from './src/lib/experiments.js';
 
 const ORIGIN = 'https://dame.is';
 
@@ -415,6 +417,11 @@ export default async function middleware(request) {
     // An experiment built into the site (/experimenting/culturing) is a page
     // too, where an experiment's record key would be.
     const onExperimentPage = isExperimentPagePath(path);
+    // One block of a curating gallery (/curating/:slug/:block): a block is the
+    // gallery's, not a record of its own, but it gets the leaf treatment all
+    // the same: its own title and card, and a 404 when the gallery doesn't
+    // hold it.
+    const isOneBlock = segs.length === 3 && sectionSeg === 'curating';
     const isRecordRoute =
       (segs.length === 2 &&
         RECORD_SECTIONS.has(sectionSeg) &&
@@ -422,13 +429,16 @@ export default async function middleware(request) {
         !onSubscribe &&
         !onExperimentPage) ||
       isOneAlbum ||
+      isOneBlock ||
       (segs.length >= 3 && segs.length <= 4 && sectionSeg === 'creating');
     if (isRecordRoute) {
       const sectionPath = `/${sectionSeg}`;
       const section = pageMeta(sectionPath);
       const rec = isOneAlbum
         ? await albumMeta(path, url.origin)
-        : segs.length === 4
+        : isOneBlock
+          ? await blockMeta(path, url.origin)
+          : segs.length === 4
           ? await participantMeta(path, url.origin)
           : segs.length === 3
             ? (await participantsMeta(path, url.origin)) || (await pieceMeta(path, url.origin))
@@ -461,6 +471,11 @@ export default async function middleware(request) {
           if (rec.imageAlt) imageAlt = clip(rec.imageAlt, 420);
         }
         date = rec.date || null;
+        // A block's page is for sharing, not for an index: there are thousands,
+        // nearly all of other people's pictures, and the gallery is the page
+        // that should be found. Its card still unfurls; noindex doesn't stop
+        // that.
+        if (isOneBlock) deindex = true;
         // Only a blog post is an Article; a work, a channel, a track and a moth
         // observation are records of other kinds and stay a plain WebPage.
         isArticle = sectionSeg === 'blogging';
@@ -503,6 +518,12 @@ export default async function middleware(request) {
           stdDoc = rec.atUri;
           stdPub = rec.publication;
         }
+      } else if (sectionSeg === 'experimenting' && builtInAtPath(path)) {
+        // The address a built-in demo had before demos moved under /demo
+        // (/experimenting/culturing), and no experiment has taken it as its
+        // slug yet: a link to it was a link to the demo, so it still is.
+        // Temporary, since posting the experiment gives the address a page.
+        return Response.redirect(`${url.origin}${demoPath(builtInAtPath(path).name)}${url.search}`, 307);
       } else {
         // A record route whose record can't be fetched degrades to the
         // section's own card + title, so crawlers never see the generic home
@@ -556,6 +577,9 @@ export default async function middleware(request) {
       // the page's ordinary card behind it in the same way.
       if (metaPath === '/welcoming') ogParams.set('guestbook', '1');
       ogImage = `${ORIGIN}/api/og?${ogParams.toString()}`;
+      // A built-in demo is shared as a picture of itself, which its package
+      // ships (experiments/<name>/og.jpg) and the build serves.
+      if (onExperimentPage) ogImage = `${ORIGIN}${demoImagePath(builtInAtPath(path).name)}`;
       atUri = topLevelAtUri(path, pageContent?.atUri);
       // The explorer's sub-pages are anybody's repository, collection or
       // record: an unbounded set of thin pages, mostly about other people. The

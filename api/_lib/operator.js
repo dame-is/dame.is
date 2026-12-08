@@ -77,6 +77,7 @@ import {
   decisionsFor,
   activitySince,
   shortCode,
+  approveCommand,
 } from './bulkPlan.js';
 import { applyCommand } from './listWrite.js';
 import { startWatch, stopWatch, liveWatches } from './watch.js';
@@ -182,7 +183,7 @@ const ACTING = `ACTING ON THE LIST.
 - One or a few accounts: add_to_list or remove_from_list. A handle, DID or profile link all work. When you worked out who was meant (the author of an attached post, someone in a thread, someone from earlier in the conversation), name who it turned out to be in your reply.
 - Everyone who engaged with a post: scan_post first. It harvests likes, reposts, replies and quotes, scores every account, and stores an unapproved plan with an 8-character code. A scan adds nobody.
 - Sorting by what people wrote: triage_plan reads each reply or quote on a plan and labels it hostile (aimed at a person: insults, slurs, dehumanising language, calls to pile on), arguing (disagrees with the claim or decision, even bluntly or angrily), or neutral. Likes and reposts carry no words and get no label. review_plan with a label shows the words behind it. A label is a model's reading, so spot-check before acting on a large batch.
-- approve_plan adds a plan's accounts by band, by triage label, or by name. It writes at most 500 per call, and triage reads at most 240 per call; when a result says some are left, call it again. To add only part of a label or band (because you or dame left someone out), approve the rest by name. Never approve a whole label and then remove the ones you meant to skip: everyone on it was blocked in between.
+- approve_plan adds a plan's accounts by band, by triage label, or by name. With who (likers, reposters, repliers or quoters) it adds only the accounts that engaged that way, from the same plan; never scan a post again to narrow an approval. It writes at most 500 per call, and triage reads at most 240 per call; when a result says some are left, call it again. To add only part of a label or band (because you or dame left someone out), approve the rest by name. Never approve a whole label and then remove the ones you meant to skip: everyone on it was blocked in between.
 - undo takes a plan's additions back off the list, the most recent one by default. cancel_plan records a decision not to act on a plan.
 - PROTECTED accounts are refused at the write whatever you call. If one is refused, say so; do not look for a way around it.
 
@@ -423,6 +424,17 @@ const PLAN_HOLDS = {
   everyone: 'everyone who liked, reposted, quoted or replied to the post',
 };
 
+/** What an account of each kind did, for "every account in band X that ...". */
+const DID_KIND = {
+  likers: 'liked the post',
+  reposters: 'reposted it',
+  repliers: 'replied to it',
+  quoters: 'quoted it',
+};
+
+/** Engagement kinds an approval can be limited to: every one but everyone. */
+const ENGAGED = Object.keys(KINDS).filter((k) => k !== 'everyone');
+
 /** One plan, as the intent check reads it. */
 export function planPhrase({
   code,
@@ -458,9 +470,12 @@ export function someNames(labels, max = 5) {
     : labels.join(', ');
 }
 
-/** "of the post's likers " for a scan plan of one kind, else nothing. */
-function holdsShort(plan) {
-  const kind = plan?.totals?.kind;
+/**
+ * "of the post's likers " for a scan plan of one kind, or for an approval
+ * limited to one, else nothing.
+ */
+function holdsShort(plan, who = null) {
+  const kind = who || plan?.totals?.kind;
   return kind && kind !== 'everyone' && PLAN_HOLDS[kind]
     ? `of ${PLAN_HOLDS[kind]} `
     : '';
@@ -472,7 +487,7 @@ function holdsShort(plan) {
  */
 export function actionText(
   kind,
-  { accounts = [], plan, count, of, bands, label } = {},
+  { accounts = [], plan, count, of, bands, label, who = null } = {},
 ) {
   // How much of the plan a band approval takes, when known: bands are the
   // code's way of saying "all of them", and the check has to be able to see it.
@@ -490,7 +505,9 @@ export function actionText(
     case 'approve-label':
       return `Add ${plural(count, 'account', 'accounts')} to the moderation list from ${plan}: every account on it that a triage labelled ${label}.`;
     case 'approve-bands':
-      return `Add ${plural(count, 'account', 'accounts')} to the moderation list from ${plan}: every account in band ${bands.join(' or ')}${share}, regardless of what they wrote.`;
+      return `Add ${plural(count, 'account', 'accounts')} to the moderation list from ${plan}: every account in band ${bands.join(' or ')}${
+        who ? ` that ${DID_KIND[who] ?? who}` : ''
+      }${share}, regardless of what they wrote.`;
     case 'approve-names':
       return `Add ${plural(accounts.length, 'account', 'accounts')} to the moderation list from ${plan}: ${accounts.join(', ')}.`;
     case 'undo':
@@ -842,7 +859,7 @@ export function buildActionTools(ctx, deps = DEPS) {
 
     recent_plans: tool({
       description:
-        'The most recent plans, newest first: code, the post, which engagement, counts by band, and whether and how each was approved. For "the post from earlier" or "what did we do last".',
+        'The most recent plans, newest first: code, the post, which engagement was scanned (who), counts by band, and whether and how each was approved. approvedWho is which engagement the band approvals were limited to, e.g. ["likers"] on a scan of everyone; null means it was not recorded, so do not infer it from who. For "the post from earlier" or "what did we do last".',
       inputSchema: z.object({
         limit: z.number().int().min(1).max(20).optional(),
       }),
@@ -858,6 +875,7 @@ export function buildActionTools(ctx, deps = DEPS) {
             byBand: p.totals?.byBand ?? null,
             approvedAt: p.approved_at,
             approvedBands: p.approved_bands,
+            approvedWho: p.totals?.approved_who ?? null,
             note: noteText(p.note),
           }));
         } catch (err) {
@@ -997,10 +1015,14 @@ export function buildActionTools(ctx, deps = DEPS) {
 
   tools.approve_plan = tool({
     description:
-      'Add a plan\'s accounts to the list. Give exactly one of: bands (e.g. ["UNKNOWN"]), label (a triage label, e.g. "hostile"), or accounts (handles or DIDs that are in the plan). PROTECTED is never added. At most 500 per call; the result says how many are left.',
+      'Add a plan\'s accounts to the list. Give exactly one of: bands (e.g. ["UNKNOWN"]), label (a triage label, e.g. "hostile"), or accounts (handles or DIDs that are in the plan). who limits a band approval to the accounts that engaged that way ("likers" adds only the likers of a scan of everyone); with who and no bands, every band but PROTECTED. PROTECTED is never added. At most 500 per call; the result says how many are left.',
     inputSchema: z.object({
       code: z.string(),
       bands: z.array(z.enum(BANDS)).optional(),
+      who: z
+        .enum(ENGAGED)
+        .optional()
+        .describe('only the accounts that engaged this way'),
       label: z.enum(LABELS).optional(),
       accounts: z.array(z.string()).optional(),
       ask_first: z
@@ -1011,14 +1033,23 @@ export function buildActionTools(ctx, deps = DEPS) {
     execute: async ({
       code,
       bands,
+      who,
       label,
       accounts,
       ask_first: askFirst = false,
     }) => {
-      const given = [bands?.length, label, accounts?.length].filter(Boolean);
+      const given = [bands?.length || who, label, accounts?.length].filter(
+        Boolean,
+      );
       if (given.length !== 1) {
         return { error: 'Give exactly one of bands, label or accounts.' };
       }
+      // "the likers" is a claim about what they did, not who they are: every
+      // band but PROTECTED, as the card's "likers" means.
+      if (who && !bands?.length) {
+        bands = BANDS.filter((b) => b !== 'PROTECTED');
+      }
+      const kinds = who ? [who] : null;
       try {
         const plan = await findOrFail(code);
         const where = planInfo(plan);
@@ -1027,7 +1058,7 @@ export function buildActionTools(ctx, deps = DEPS) {
           : null;
         const count = named
           ? named.length
-          : await deps.countDecisions(plan, { bands, label });
+          : await deps.countDecisions(plan, { bands, label, kinds });
         const action = named
           ? actionText('approve-names', {
               plan: where.phrase,
@@ -1037,6 +1068,7 @@ export function buildActionTools(ctx, deps = DEPS) {
               plan: where.phrase,
               label,
               bands,
+              who,
               count,
               of: label ? undefined : await deps.countDecisions(plan),
             });
@@ -1048,17 +1080,17 @@ export function buildActionTools(ctx, deps = DEPS) {
               where.pointedAt &&
               (!named || named.every((i) => i.inPlan !== 'not in this plan')),
             commands: [
-              `approve ${which} ${
-                named
-                  ? accounts.map(asCommandActor).join(' ')
-                  : label || bands.join(',')
-              }`,
+              named
+                ? `approve ${which} ${accounts.map(asCommandActor).join(' ')}`
+                : label
+                  ? `approve ${which} ${label}`
+                  : approveCommand(which, bands, kinds),
             ],
             describe: named
               ? `add ${someNames(named.map((i) => i.label))} from plan ${which}`
               : label
                 ? `add the ${count} read as ${label} from plan ${which}`
-                : `add ${count} ${holdsShort(plan)}from plan ${which} (${bands.join(', ')})`,
+                : `add ${count} ${holdsShort(plan, who)}from plan ${which} (${bands.join(', ')})`,
           },
           { askFirst },
         );
@@ -1073,10 +1105,11 @@ export function buildActionTools(ctx, deps = DEPS) {
               })
             : await deps.applyPlan(ctx.writeAgent, plan, bands, {
                 by: 'agent',
+                ...(kinds ? { kinds } : {}),
               });
         if (out.added) {
           record(
-            `approved ${code} ${accounts ? 'by name' : label || bands.join(',')} (${out.added} added)`,
+            `approved ${code} ${accounts ? 'by name' : label || [...bands, ...(kinds || [])].join(',')} (${out.added} added)`,
           );
         }
         const whoUrl = out.added ? planLink(code, { state: 'added' }) : null;

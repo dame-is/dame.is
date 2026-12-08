@@ -15,6 +15,11 @@
             "maxLength": 300,
             "maxGraphemes": 120
           },
+          "slug": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "The address of its page, /experimenting/{slug}: lowercase letters, digits and hyphens. Unset, the page answers to the name of the built-in demo its url leads to, or else to the record key. The record key never changes, since every reaction points at it, so the slug is how the address changes."
+          },
           "pitch": {
             "type": "string",
             "maxLength": 6000,
@@ -38,11 +43,17 @@
             "maxSize": 2000000,
             "description": "One picture of it: a screenshot, a sketch, a mock-up."
           },
+          "imageFrom": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": ["demo", "upload", "none"],
+            "description": "Where its picture comes from. demo: the share image (og:image) of the page `url` leads to. upload: `image`. none: no picture. Unset: `image` when there is one, otherwise the demo's."
+          },
           "imageAlt": {
             "type": "string",
             "maxLength": 10000,
             "maxGraphemes": 1000,
-            "description": "Alt text for `image`."
+            "description": "Alt text for the picture, whichever `imageFrom` picks."
           },
           "content": {
             "type": "unknown",

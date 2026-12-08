@@ -77,9 +77,12 @@ export default function EditModeBar() {
   // The current page's own record — offered when nothing is selected so the
   // owner can quick-edit "this page" (blog post, home page record, …). Guard
   // on the stamped path so a stale value can't leak across a route change.
+  // A page whose record isn't the one to edit (a curated block's) names the
+  // one that is.
+  const pageEditTarget = pageRecord?.editAtUri || pageRecord?.atUri;
   const pageUri =
-    pageRecord && pageRecord.path === location.pathname && parseAtUri(pageRecord.atUri)?.repo === ME_DID
-      ? pageRecord.atUri
+    pageRecord && pageRecord.path === location.pathname && parseAtUri(pageEditTarget)?.repo === ME_DID
+      ? pageEditTarget
       : null;
 
   function openSheet(atUri) {

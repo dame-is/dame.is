@@ -174,17 +174,72 @@ catalogue from one of the album's plays (ISRC → Apple song id → track + arti
 browser, the `/api/albumart` proxy, and the card renderer) and inlined as bytes,
 so one dead cover can't take a card down with it.
 
+## Curating / one block
+
+`/curating/{gallery}` draws an are.na channel as a grid. Every block in it also
+has a page of its own at `/curating/{gallery}/{block}`, where `{block}` is the
+are.na block id, so one picture can be sent without the whole gallery. The
+**page** link in the gallery's lightbox goes there.
+
+The page reads the gallery the same way the gallery page does
+([`useCuratingGallery`](src/hooks/useCuratingGallery.js)) and finds the block
+in it, so a block that has left the channel has no page. The address names the
+gallery as well as the block because are.na connects one block into any number
+of channels. The picture comes first, with the title under it as its caption.
+
+The page's record is the block's copy in the are.na mirror,
+`is.dame.arena.mirror.block/{block id}`, named in its `<head>` (and the card's
+margin) once the mirror has it. The mirror runs daily, so a block added since
+names no record until then. The owner's edit pencil on a block page opens the
+gallery's record instead, since the next mirror run would overwrite an edit to
+the block's.
+
+At the edge, `blockMeta` in [`og/records.js`](og/records.js) looks the block up
+in the build's `curating-{gallery}.json`, and a block connected since the build
+among the channel's 50 newest connections, through `/api/arena`. Only a block
+the gallery holds resolves; anything else is a 404. The address carries an
+are.na id, and are.na will hand over any public block, so without that check
+any block at all could be carded under one of the galleries.
+
+Open Graph: `/api/og?gallery={gallery}&block={id}` draws the block itself:
+the picture whole, as the lightbox shows it, as large as the card allows, with
+the gallery in the breadcrumb and the block's name at the foot. A text block's
+card is its words.
+
+Block pages are marked `noindex` and left out of the sitemap. There are
+thousands, most of them other people's pictures, and the gallery is the page
+that should be found. A shared link still unfurls.
+
 ## Experimenting
 
 `/experimenting` is the bench: quick prototypes and half-formed concepts, put
 up before they are finished to find out what people make of them. Each one is
-an `is.dame.experiment` record (a title, a pitch, and whatever there is to show
-so far: a picture, a link to try, a longer write-up) with a page of its own at
-`/experimenting/{rkey}`.
+an `is.dame.experiment` record (a title, a description, and whatever there is
+to show so far: a picture, a link to try, a longer write-up) with a page of
+its own at `/experimenting/{slug}`.
 
-Under each is the ask and three answers, **More of this**, **Curious** and
-**Not for me**, as buttons that carry their own counts, so the tally and the
-way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
+The bench has the portfolio's two views and the same switch: **plates**, a
+picture of each with its kind, year and title, and **index**, the ledger, a
+title a line. Either leads to the experiment's own page.
+
+The slug is a field of the record, edited in the admin like the title. Left
+blank, it is made from the title on save. The record key can't be the address,
+because every reaction points at the record by its key and renaming a record
+means a new key, so the slug changes instead and the old
+`/experimenting/{rkey}` address forwards to it. An experiment whose link is a
+built-in demo answers to the demo's name until it is given a slug.
+
+The picture is the record's choice (`imageFrom`): the demo's share image (the
+og:image of the page its link leads to; a built-in demo ships its own), a
+picture uploaded to the record, or none. Left unset, it is the upload when
+there is one and the demo's otherwise. A demo hosted elsewhere has its
+og:image read off its page through `/api/unfurl` when the bench or the page
+is opened.
+
+On the experiment's page are the description, the picture, a button to the
+demo, the write-up, and then the ask and two answers, **More of this** and
+**Not for me**, an upvote and a downvote, as buttons that carry their own
+counts, so the tally and the way to add to it are one row. A reaction is an `is.dame.experiment.reaction`
 record on the reactor's own PDS, signed with any atproto account, with an
 optional note; one per person per experiment, and theirs to change or take
 back. They are read from backlinks (Constellation → Slingshot → AppView), the
@@ -193,19 +248,33 @@ same way the guestbook is, and snapshotted at build time into
 
 To post one, sign in and use **Content → Experimenting → New** in the admin
 (`/admin?c=is.dame.experiment&mode=new`); the owner also gets a "Post an
-experiment" button on the page itself. `status` says where it stands: `open`
+experiment" button on the page itself. An experiment built into the site
+that has no record yet is listed at the top of that admin list, and **Add to
+the bench** opens its record already filled in from its package. `status` says where it stands: `open`
 takes reactions, `pursuing` and `shelved` close them and say how it came out.
 A `draft` is the owner's alone. The page's own title and intro are its
 `is.dame.page/experimenting` record, like every page's.
 
-An experiment's `url` can be anywhere. One that is built into this site lives
-under the bench, as [`/experimenting/culturing`](#culturing),
-[`/experimenting/sunfarming`](#sunfarming) and
-[`/experimenting/atmospheric-workbench`](#atmospheric-workbench) do. A built-in experiment is a
+An experiment's `url` can be anywhere. A demo that is built into this site
+runs under its experiment's page, at `/experimenting/{name}/demo`, as
+[Culturing](#culturing), [Sunfarming](#sunfarming), the
+[atmospheric workbench](#atmospheric-workbench), [Reality map](#reality-map)
+and [Flatland](#flatland) do.
+(Until 2026-11-29 the demos were at `/experimenting/{name}`. That address is
+now the experiment's page, and forwards to the demo while no experiment has
+taken it.) A demo opens full screen, with none of
+the site's interface round it, and is designed for a phone first
+([`experiments/CLAUDE.md`](experiments/CLAUDE.md) is that guidance; the
+atmospheric workbench predates it and sits in a page). A built-in experiment is a
 project of its own in [`experiments/`](experiments/), with its own
 `package.json`, dependencies and standalone build, which the site only imports;
 [`experiments/README.md`](experiments/README.md) is how that works, how to add
 one, and how to take one out into a repository of its own.
+
+Each built-in demo ships a share image, `og.jpg` (1200×630) in its package.
+The build serves it at `/data/experiments/{name}.jpg`, the edge names it as the
+demo page's og:image, and it is the picture the experiment's record shows when
+it takes the demo's.
 
 The whole design, including sign-in scopes and moderation, is in
 [`lexicons/EXPERIMENTING.md`](lexicons/EXPERIMENTING.md);
@@ -271,7 +340,7 @@ when the cheap signature says something actually changed.
 
 ## Culturing
 
-`/experimenting/culturing` is a workbench of petri dishes that aren't real:
+`/experimenting/culturing/demo` is a workbench of petri dishes that aren't real:
 pour a medium, put cultures on it, add a disc or a drop of dye, and leave it
 in the incubator. Nothing on it is science, and everything on it is modelled
 on how real colonies and biofilms look and grow; the bench says which parts
@@ -281,15 +350,13 @@ is real here".
 A bench is worked with its tools laid over it, so like
 [Sunfarming](#sunfarming) its page takes the whole window and the site draws
 none of its own interface there. The bench carries the way back out ("Back to
-dame.is", under its Culturing menu, or More on a phone), and the page hands
-it the experiment's reactions.
+dame.is", under its Culturing menu, or More on a phone).
 
 It is the first [experiment](#experimenting), and the first that is a page of
 this site rather than a link away from it. The page is built in and has no
 record of its own; what puts it on the bench is an `is.dame.experiment` record
-whose `url` is its address. The page finds that record by the address and
-links to its reactions ("Say what you make of it", under the Culturing
-menu). See
+whose `url` is its address, and reactions are taken on that record's page.
+See
 [Experiments built into the site](lexicons/EXPERIMENTING.md#experiments-built-into-the-site)
 for the convention.
 
@@ -306,7 +373,7 @@ would have to travel with it if it left.
 
 ## Sunfarming
 
-`/experimenting/sunfarming` is a small game. Each island starts on a diesel
+`/experimenting/sunfarming/demo` is a small game. Each island starts on a diesel
 generator; put down solar panels where the shade allows, keep the spare in
 batteries, add wind for the night, and the village grows at dawn after a well
 powered day, its homes moving up through three tiers that each want power at
@@ -356,7 +423,7 @@ is in the page.
 
 ## Atmospheric workbench
 
-`/experimenting/atmospheric-workbench` is a sky on a bench, with three benches
+`/experimenting/atmospheric-workbench/demo` is a sky on a bench, with three benches
 sharing one stage. On **Clouds** there is a sky to look round and a turntable
 to reshape one cloud on. On **Halos and bows** there are ice crystals in the
 air, and the halos they make of the sun are traced a ray at a time: nothing is
@@ -368,8 +435,7 @@ page says which parts are real, and gives its sources, in "What is real here"
 at its foot.
 
 It is the third [experiment](#experimenting) built into the site, and it is a
-page with a bench on it, found and linked to its reactions the way
-[Culturing](#culturing) is.
+page with a bench on it.
 
 The workbench is a package of its own,
 [`experiments/atmospheric-workbench/`](experiments/atmospheric-workbench/),
@@ -382,6 +448,64 @@ the clouds and the ray table work is in its
 tests hold it to and what has not been checked. It is dressed in the site's
 kit, and borrows that through one file
 ([`src/host.js`](experiments/atmospheric-workbench/src/host.js)).
+
+## Reality map
+
+`/experimenting/reality-map/demo` is a diagram of what is inside what: twenty-eight
+levels from Multiverse down to Strings and three question marks, drawn on
+paper as three triangles of circles. It has two views. In **Diagram** each
+triangle is a tetrahedron that can be turned and tilted, and a level can be
+picked by its name. **Travel** rides one track through all the levels: each is a
+line drawing of one thing (a galaxy, a planet, a house, a person, a cell, an
+atom), and each opens out of a part of the one before. Pinch, scroll or drag
+to travel, or use the marks down the edge. It opens on Travel, at Planet, and
+switching views keeps the level.
+In either view, the name of the level in hand opens a sheet with the opening
+of its Wikipedia article and a link to the rest; the excerpts are kept in the
+repo, under Wikipedia's licence, and not fetched by the page. "Info", beside
+the views, shows the diagram it is drawn from, whose creator isn't known, and
+links to where it was found on Are.na.
+
+It was first called Nesting, and `/experimenting/nesting` redirects to it.
+It is the fourth [experiment](#experimenting) built into the site and takes
+the whole window, as [Culturing](#culturing) and [Sunfarming](#sunfarming)
+do. It carries the way back out ("Back to dame.is").
+
+It is a package of its own, [`experiments/reality-map/`](experiments/reality-map/),
+which the site imports as `@dame-is/reality-map` into one page
+([`src/pages/RealityMap.jsx`](src/pages/RealityMap.jsx)). It is drawn on a 2D
+canvas with no 3D engine, so its chunk is small. Its
+[README](experiments/reality-map/README.md) has how the lattice and Travel's
+drawings are built, what Travel makes up and how far it is from scale, the
+three ways of drawing the diagram that are being compared (`?take=`), and
+what has not been checked.
+
+## Flatland
+
+`/experimenting/flatland/demo` is a small game after Edwin Abbott's _Flatland_
+(1884). You start as a point with nowhere to go, and become a line, a square,
+a cube and something past a cube. Each of the five levels ends at something
+that cannot be passed from inside it (a neighbour on a line, a house with no
+door, a closed box), and the next dimension up is the way past. In Flatland
+you see what a Flatlander sees: one line, brighter where things are near.
+There is also a small town to roam freely, from above, from inside one of its
+figures, or from Space as the Sphere.
+
+The book ranks its figures by class and makes its women Lines. The game names
+figures for their shapes and nothing else.
+
+It is the fifth [experiment](#experimenting) built into the site and takes
+the whole window, as [Sunfarming](#sunfarming) and [Reality map](#reality-map)
+do. It carries the way back out ("Back to dame.is"), which goes to the
+experiment's own page once it has one
+([`src/pages/Flatland.jsx`](src/pages/Flatland.jsx)).
+
+It is a package of its own, [`experiments/flatland/`](experiments/flatland/),
+which the site imports as `@dame-is/flatland`. It is drawn on a 2D canvas with
+no dependencies beyond React, so its chunk is small. It is laid out as a phone
+game is, with a stick and the controls along the bottom, and on a desk it is
+played with the keys. How it plays, what is from the book and what is guessed,
+and how it is built are in its [README](experiments/flatland/README.md).
 
 ## Newsletter
 

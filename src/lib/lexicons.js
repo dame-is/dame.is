@@ -8,6 +8,7 @@
 import { COLLECTIONS, GUESTBOOK_NSID, BLOG_PUBLICATION } from '../config.js';
 import { BLOCK_ORDERS, DEFAULT_BLOCK_ORDER } from './arena.js';
 import { DEFAULT_NEWSLETTER_COPY } from './newsletterCopy.js';
+import { cleanSlug } from './experiments.js';
 
 /**
  * Field types understood by the form renderer:
@@ -439,8 +440,12 @@ export const LEXICONS = {
     fields: [
       { key: 'title', label: 'Title', type: 'text', required: true, maxLength: 120 },
       {
-        key: 'pitch', label: 'Pitch', type: 'textarea', maxLength: 600,
-        hint: 'The idea in a sentence or two. Shown on the bench and at the top of its page.',
+        key: 'slug', label: 'Address (slug)', type: 'text', maxLength: 80,
+        hint: 'Its page is /experimenting/<slug>. Blank = made from the title when you save. Change it any time: the reactions stay, and the record-key address keeps working, but links to the old slug stop.',
+      },
+      {
+        key: 'pitch', label: 'Description', type: 'textarea', maxLength: 600,
+        hint: 'A sentence or two about it. Shown at the top of its page and in the link preview when it’s shared. The write-up further down is for anything longer.',
       },
       {
         key: 'kind', label: 'Kind', type: 'category',
@@ -453,8 +458,17 @@ export const LEXICONS = {
         hint: 'Where the prototype can be tried, if anywhere. Becomes the “Try it” button.',
       },
       {
-        key: 'image', label: 'Picture', type: 'image',
-        hint: 'One picture of it: a screenshot, a sketch, a mock-up.',
+        key: 'imageFrom', label: 'Picture', type: 'select', default: 'demo',
+        options: [
+          { value: 'demo', label: 'The demo’s share image' },
+          { value: 'upload', label: 'A picture I upload' },
+          { value: 'none', label: 'No picture' },
+        ],
+        hint: 'Shown on its card on /experimenting and at the top of its page. The demo’s share image is the og:image of the link above; a built-in demo ships its own. Blank = the upload if there is one, otherwise the demo’s.',
+      },
+      {
+        key: 'image', label: 'Uploaded picture', type: 'image',
+        hint: 'Used when Picture is set to upload: a screenshot, a sketch, a mock-up.',
       },
       { key: 'imageAlt', label: 'Picture alt text', type: 'textarea' },
       {
@@ -482,6 +496,13 @@ export const LEXICONS = {
       },
       ...COMMON_TIMESTAMPS,
     ],
+    // A blank slug is made from the title, once: after that it is the
+    // address, and only changes when it is retyped. Whatever is typed is
+    // folded into an address's alphabet ("Nesting, take 2" → nesting-take-2).
+    derive: (record) => {
+      const slug = cleanSlug(record.slug) || cleanSlug(record.title);
+      return slug ? { ...record, slug } : record;
+    },
   },
 
   [COLLECTIONS.arenaChannel]: {

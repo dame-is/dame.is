@@ -212,7 +212,7 @@ export function FlatLedgerSkeleton({
 }
 
 /**
- * Skeleton for /creating's plates: a 4:3 cover above the "software · 2026"
+ * Skeleton for /creating's plates: a 3:2 frame above the "software · 2026"
  * line and the title, on the page's own `.creating-plates` grid (Creating.css),
  * so the tracks and gutters are the ones the covers land in.
  *

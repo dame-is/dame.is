@@ -24,6 +24,7 @@
 import {
   ME_DID,
   APPVIEW,
+  ARENA_MIRROR_BLOCK_NSID,
   COLLECTIONS,
   EXPERIMENT_NSID,
   GUESTBOOK_NSID,
@@ -36,7 +37,16 @@ import { resolvePds, getRecord, listRecords, rkeyFromAtUri } from '../src/lib/at
 import { getRecordCached } from '../src/lib/slingshot.js';
 import { fetchMothObservations } from '../src/lib/inaturalist.js';
 import { findNight, isNightSlug, nightBeyondReach, nightCardCopy } from '../src/lib/mothing.js';
-import { arenaText, channelStrip, normalizeBlock, pickCoverThumb } from '../src/lib/arena.js';
+import {
+  arenaText,
+  blockCopy,
+  blockPath,
+  channelStrip,
+  findBlock,
+  isBlockId,
+  normalizeBlock,
+  pickCoverThumb,
+} from '../src/lib/arena.js';
 import { isSubscribePath } from '../src/lib/newsletter.js';
 import { isExperimentPagePath } from '../src/lib/experiments.js';
 import { pageDefault } from '../src/lib/pageRegistry.js';
@@ -74,7 +84,7 @@ import {
 import { composeEventLog, livingKindsIndex } from '../src/lib/ratioedLog.js';
 import { audienceIndex, fmtReach } from '../src/lib/ratioedReach.js';
 import { quoteFrom, encodeQuote } from '../src/lib/quote.js';
-import { findExperiment, isDraftExperiment } from '../src/lib/experiments.js';
+import { experimentPath, findExperiment } from '../src/lib/experiments.js';
 
 const SNAPSHOT_TIMEOUT_MS = 2000;
 const PDS_TIMEOUT_MS = 2500;
@@ -263,8 +273,8 @@ export { ALBUMS_SEGMENT, isAlbumPath };
 // /blogging/subscribe is the newsletter's page, not an essay's rkey; the
 // router and the edge both ask the module that owns the newsletter.
 export { isSubscribePath };
-// Likewise /experimenting/culturing: an experiment built into the site, in the
-// place an experiment's record key would be.
+// Likewise /experimenting/culturing/demo: a demo built into the site, under its
+// experiment's page.
 export { isExperimentPagePath };
 
 /** True if `pathname` looks like a slug-addressed record route we can resolve. */
@@ -415,6 +425,101 @@ export async function channelCard(slug, origin) {
   };
 }
 
+/* ── /curating/:slug/:block — one block of a gallery ─────────────────────── */
+
+// How far back the edge looks for a block the build's snapshot doesn't have:
+// the channel's most recently connected blocks, which is where one added since
+// the last build is. The proxy only forwards per= up to three digits.
+const BLOCK_LIVE_PER = 50;
+
+/**
+ * One block of an enabled gallery, as `{ gallery, block }` (both in the shapes
+ * the gallery page uses), or null when no gallery answers to the key or it
+ * doesn't hold that block.
+ *
+ * Only a block the gallery holds resolves. The address carries an are.na block
+ * id, and are.na will hand over any public block there is, so without that
+ * check any block at all could be put on a card under one of Dame's boards.
+ *
+ * The build's snapshot of the gallery first. A block connected since then is
+ * looked for among the channel's newest connections, through our own are.na
+ * proxy, the same way the gallery page's live read goes; a gallery published
+ * since the build is read from its record.
+ */
+export async function galleryBlock(slug, id, origin) {
+  const want = String(slug ?? '').trim();
+  if (!want || !origin || !isBlockId(id)) return null;
+  const snap = await fetchJson(
+    `${origin}/data/curating-${encodeURIComponent(want)}.json`,
+    SNAPSHOT_TIMEOUT_MS,
+  );
+  let gallery = snap?.gallery?.slug === want && firstText(snap.gallery.arenaSlug) ? snap.gallery : null;
+  if (gallery) {
+    const held = findBlock(snap.blocks, id);
+    if (held) return { gallery, block: held };
+  } else {
+    const rec = await withTimeout(liveByRkey(want, [COLLECTIONS.arenaChannel]), PDS_TIMEOUT_MS);
+    const v = rec?.value || {};
+    if (!rec || v.enabled === false || !firstText(v.arenaSlug)) return null;
+    const meta = await arenaChannelMeta(origin, v.arenaSlug);
+    gallery = {
+      slug: want,
+      arenaSlug: v.arenaSlug,
+      title: firstText(v.title, arenaText(meta?.title), humanizeSlug(want)),
+      description: firstText(v.description, arenaText(meta?.description)),
+      blockCount: Number.isFinite(meta?.counts?.blocks) ? meta.counts.blocks : null,
+    };
+  }
+  // are.na's `created_at_desc` on a channel's contents is the newest
+  // connections first (checked against the API, 2026-11-29).
+  const contents = `/channels/${encodeURIComponent(String(gallery.arenaSlug))}/contents?page=1&per=${BLOCK_LIVE_PER}&sort=created_at_desc`;
+  const page = await fetchJson(`${origin}/api/arena?path=${encodeURIComponent(contents)}`, ARENA_TIMEOUT_MS);
+  const fresh = findBlock((Array.isArray(page?.data) ? page.data : []).map(normalizeBlock).filter(Boolean), id);
+  return fresh ? { gallery, block: fresh } : null;
+}
+
+/**
+ * Meta for one block's page. Same shape `recordMeta` returns. Its record is
+ * the block's copy in the are.na mirror (`is.dame.arena.mirror.block`, keyed by
+ * the are.na id), read alongside the gallery; the mirror runs daily, so a
+ * block added since has none yet, and `atUri` is null until it does.
+ */
+export async function blockMeta(pathname, origin) {
+  const segs = (pathname || '').split('/').filter(Boolean);
+  if (segs.length !== 3 || segs[0] !== 'curating') return null;
+  let slug = segs[1];
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    /* a malformed escape is looked up as typed */
+  }
+  const id = segs[2];
+  if (!isBlockId(id)) return null;
+  const [found, mirrored] = await Promise.all([
+    galleryBlock(slug, id, origin),
+    withTimeout(liveByRkey(id, [ARENA_MIRROR_BLOCK_NSID]), PDS_TIMEOUT_MS),
+  ]);
+  if (!found) return null;
+  const { title, description, alt } = blockCopy(found.block, found.gallery);
+  return {
+    title,
+    description,
+    textOnly: false,
+    section: 'curating',
+    atUri: mirrored?.uri || null,
+    cid: mirrored?.cid || null,
+    nsid: ARENA_MIRROR_BLOCK_NSID,
+    publication: null,
+    // When it was added to the board, which is the block's date here.
+    date: found.block.connectedAt || null,
+    canonicalPath: blockPath(slug, found.block.id),
+    imageAlt: alt,
+    // The block's own card. Only the two keys reach the renderer, which reads
+    // the block back out of the gallery itself.
+    ogQuery: `gallery=${encodeURIComponent(slug)}&block=${encodeURIComponent(found.block.id)}`,
+  };
+}
+
 // /curating/:slug — slug is the channel rkey. The record itself only carries
 // `arenaSlug`/`enabled` plus OPTIONAL title/description overrides; the human
 // copy lives on are.na and is baked into the `curating` snapshot at build time,
@@ -458,20 +563,26 @@ async function resolveChannel(origin, slug) {
   };
 }
 
-// /experimenting/:rkey — one experiment. The build's snapshot first (it lists
-// every public one), then the PDS for one posted since. A draft is the owner's
-// alone, so it resolves to nothing here and the address answers 404, whichever
-// of the two holds it.
-async function resolveExperiment(origin, rkey) {
+// /experimenting/:slug — one experiment, by its slug or its record key. The
+// build's snapshot first (it lists every public one), then the PDS for one
+// posted or renamed since. A draft is the owner's alone, so it resolves to
+// nothing here and the address answers 404, whichever of the two holds it.
+async function resolveExperiment(origin, slug) {
   const snap = origin
     ? await fetchJson(`${origin}/data/experimenting.json`, SNAPSHOT_TIMEOUT_MS)
     : null;
-  const held = findExperiment(snap?.experiments, rkey);
+  const held = findExperiment(snap?.experiments, slug);
   if (held) return held;
-  const live = await withTimeout(liveByRkey(rkey, [EXPERIMENT_NSID]), PDS_TIMEOUT_MS);
-  return live?.value && !isDraftExperiment(live.value) && String(live.value.title || '').trim()
-    ? live
-    : null;
+  const live = await withTimeout(liveExperiments(), PDS_TIMEOUT_MS);
+  return findExperiment(live, slug);
+}
+
+// The whole collection, which is a handful of records: a slug is a field, so
+// one experiment can't be fetched by it on its own.
+async function liveExperiments() {
+  const pds = await resolvePds(ME_DID).catch(() => null);
+  if (!pds) return [];
+  return listRecords(pds, { repo: ME_DID, collection: EXPERIMENT_NSID, max: 100 }).catch(() => []);
 }
 
 // Every collection is asked at once and the first in order that holds the rkey
@@ -526,6 +637,9 @@ function canonicalPathFor(section, record, slug) {
       ? canonicalWorkPath(record.value, rkey, slug)
       : `/blogging/${encodeURIComponent(rkey)}`;
   }
+  // An experiment answers to its record key and to its slug; the slug is
+  // the address it is known by.
+  if (section === 'experimenting') return experimentPath(record);
   if (section !== 'creating') return `/${section}/${encodeURIComponent(slug)}`;
   return canonicalWorkPath(record?.value, rkey, slug);
 }

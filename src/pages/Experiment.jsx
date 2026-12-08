@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import PageShell from '../components/PageShell.jsx';
 import LeafletDocument from '../components/LeafletDocument.jsx';
 import SequenceFoot from '../components/SequenceFoot.jsx';
@@ -10,17 +10,19 @@ import { ReactionBar, ReactionList } from '../components/ExperimentReactions.jsx
 import OutArrow from '../components/OutArrow.jsx';
 import { useLiveFeed } from '../hooks/useLiveFeed.js';
 import { useExperimentReactions } from '../hooks/useExperimentReactions.js';
-import { rkeyFromAtUri } from '../lib/atproto.js';
+import { useExperimentPicture } from '../hooks/useExperimentPicture.js';
 import { smartenText } from '../lib/smartPunctuation.js';
 import { formatDateShort } from '../lib/time.js';
 import {
   EXPERIMENTING_PATH,
+  builtInAtPath,
+  demoPath,
   experimentDate,
   experimentFacts,
-  experimentImage,
   experimentLink,
   experimentNumbers,
   experimentPath,
+  experimentSlug,
   experimentStatus,
   findExperiment,
   hasWriteUp,
@@ -32,9 +34,13 @@ import './Blogging.css';
 import './Experimenting.css';
 
 /**
- * One experiment, at `/experimenting/{rkey}`: the pitch, the picture, where
- * to try it, the longer write-up when there is one, and then what the page is
- * for, the ask and everyone's answers to it.
+ * One experiment, at `/experimenting/{slug}`: the description, the picture,
+ * where to try it, the longer write-up when there is one, and then what the
+ * page is for, the ask and everyone's answers to it.
+ *
+ * The slug is a field of the record (experimentSlug). The record key still
+ * finds the page, and is sent on to the slug, so links from before an
+ * experiment had one keep working.
  *
  * The live read lists the whole collection rather than fetching the one
  * record. It is one request either way (the collection is a handful of
@@ -42,8 +48,8 @@ import './Experimenting.css';
  * neighbours.
  */
 export default function Experiment() {
-  const { rkey } = useParams();
-  const { hash } = useLocation();
+  const { slug: key } = useParams();
+  const { hash, search } = useLocation();
 
   const { items: records, status } = useLiveFeed({
     name: 'experimenting',
@@ -54,14 +60,14 @@ export default function Experiment() {
     // since the build.
     mapItems: (data) => {
       const list = Array.isArray(data?.experiments) ? data.experiments : null;
-      return list && findExperiment(list, rkey, { includeDrafts: true }) ? list : null;
+      return list && findExperiment(list, key, { includeDrafts: true }) ? list : null;
     },
-    deps: [rkey],
+    deps: [key],
   });
 
   const found = useMemo(
-    () => findExperiment(records, rkey, { includeDrafts: true }),
-    [records, rkey],
+    () => findExperiment(records, key, { includeDrafts: true }),
+    [records, key],
   );
   // A draft takes no reactions, so none are gathered for one.
   const reactable = useMemo(
@@ -79,6 +85,7 @@ export default function Experiment() {
   // target isn't in the document until the record is.
   const scrolled = useRef(null);
   const ready = Boolean(record);
+  const picture = useExperimentPicture(record?.value);
   useEffect(() => {
     if (!ready || !hash || scrolled.current === hash) return;
     const target = document.getElementById(hash.slice(1));
@@ -113,20 +120,31 @@ export default function Experiment() {
   }
 
   if (!record) {
+    // The address a built-in demo had before demos moved under /demo, and no
+    // experiment has been posted for it yet: the link was to the demo.
+    const demo = builtInAtPath(`${EXPERIMENTING_PATH}/${key}`);
+    if (demo && status !== 'loading') {
+      return <Navigate to={`${demoPath(demo.name)}${search}`} replace />;
+    }
     return (
       <PageShell title="Experiment not found" headTitle="Not found — dame.is">
         <p>
-          No experiment with the key <code>{rkey}</code>.{' '}
+          No experiment at <code>{key}</code>.{' '}
           <Link to={EXPERIMENTING_PATH}>Back to the bench.</Link>
         </p>
       </PageShell>
     );
   }
 
+  // Found by its record key: send the reader on to the slug, the address
+  // it is known by.
+  if (key !== experimentSlug(record)) {
+    return <Navigate to={`${experimentPath(record)}${search}${hash}`} replace />;
+  }
+
   const v = record.value;
   const title = smartenText(v.title);
   const date = experimentDate(record);
-  const image = experimentImage(v);
   const link = experimentLink(v);
   const status_ = experimentStatus(v);
   const draft = isDraftExperiment(v);
@@ -157,9 +175,9 @@ export default function Experiment() {
     >
       <article className="experiment-page reveal">
         <InspectMargin atUri={record.uri} cid={record.cid} />
-        {image && (
+        {picture && (
           <figure className="experiment-figure experiment-figure-full">
-            <img src={image.url} alt={image.alt} />
+            <img src={picture.url} alt={picture.alt} />
           </figure>
         )}
         {link && (
@@ -217,7 +235,7 @@ function ExperimentFoot({ record, records }) {
   const entry = (r) =>
     r
       ? {
-          to: experimentPath(rkeyFromAtUri(r.uri)),
+          to: experimentPath(r),
           title: smartenText(r.value.title),
           meta: formatDateShort(experimentDate(r)) || null,
         }

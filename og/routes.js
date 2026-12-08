@@ -50,6 +50,7 @@ export const STATIC_ROUTE_PATTERNS = [
   '/creating/:slug/:piece',
   '/curating',
   '/curating/:slug',
+  '/curating/:slug/:block',
   '/available',
   '/available/:slug',
   '/for-hire',
@@ -62,12 +63,15 @@ export const STATIC_ROUTE_PATTERNS = [
   // The bench and its experiments. Hand-written: experimenting is a page of
   // its own, not a feed verb, so nothing generates these.
   '/experimenting',
-  // An experiment that is a page of this site. A literal segment, so it
-  // outranks `/experimenting/:rkey` below — see matchRoute.
-  '/experimenting/culturing',
-  '/experimenting/sunfarming',
-  '/experimenting/atmospheric-workbench',
-  '/experimenting/:rkey',
+  // The demos built into the site, each under its experiment's page
+  // (BUILT_IN_EXPERIMENTS in src/lib/experiments.js). Three segments, so
+  // nothing here competes with `/experimenting/:slug`.
+  '/experimenting/culturing/demo',
+  '/experimenting/sunfarming/demo',
+  '/experimenting/atmospheric-workbench/demo',
+  '/experimenting/reality-map/demo',
+  '/experimenting/flatland/demo',
+  '/experimenting/:slug',
   '/participants',
   '/colophon',
   '/admin',
@@ -165,6 +169,8 @@ export const REDIRECT_SOURCES = [
   // The roster's old address. The SPA still has a <Navigate> for it, but a
   // crawler never runs that, and was indexing a duplicate of the home page.
   '/participants',
+  // Reality map's first address, from the few hours it was called Nesting.
+  '/experimenting/nesting',
   '/skeet-tools',
   '/ratingalttext',
   '/flushing',

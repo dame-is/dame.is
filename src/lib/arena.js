@@ -379,6 +379,112 @@ export function galleryFacts({ updatedAt, blockCount, createdAt } = {}, now = ne
   return parts;
 }
 
+/* ── One block on a page of its own ───────────────────────────────────────── */
+
+/**
+ * An are.na block id, as it appears in `/curating/{gallery}/{block}`: digits,
+ * no leading zero. Anything else names no block, so the edge can say 404
+ * without asking anybody.
+ */
+export function isBlockId(value) {
+  return /^[1-9]\d{0,11}$/.test(String(value ?? ''));
+}
+
+/** Where one block of a gallery lives on this site. */
+export function blockPath(slug, id) {
+  return `/curating/${encodeURIComponent(String(slug))}/${encodeURIComponent(String(id))}`;
+}
+
+/** The block with this are.na id among a gallery's blocks, or null. */
+export function findBlock(blocks, id) {
+  const want = String(id ?? '');
+  if (!want) return null;
+  return (Array.isArray(blocks) ? blocks : []).find((b) => b && String(b.id) === want) || null;
+}
+
+// are.na titles an uploaded image after its file ("0_0-1-.jpeg"), or after
+// the address it was saved from, query and all ("…_n.jpg?stp=dst-jpg…"),
+// neither of which says anything about the picture.
+const FILENAME = /\.(jpe?g|png|gif|webp|avif|heic|bmp|tiff?)(\?.*|…)?$/i;
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What a block calls itself, or '' when it has nothing worth saying. A link or
+ * an embed is named after the page it points at (its title, else its site); an
+ * image by its title, unless that is only a filename. A text block is its
+ * words and has no other name.
+ */
+export function blockName(b) {
+  if (!b || b.type === 'text') return '';
+  if (b.type === 'link' || b.type === 'embed') {
+    return String(b.sourceTitle || b.title || hostOf(b.sourceUrl) || '').trim();
+  }
+  const title = String(b.title || '').trim();
+  return title && !FILENAME.test(title) ? title : '';
+}
+
+/**
+ * The credit under a block: "are.na · connected November 3, 2024 · 640×480".
+ * `size` is whichever box the block is shown in (a player's, for a video that
+ * plays), the block's own image by default.
+ */
+export function blockCredit(b, size = b) {
+  return [
+    'are.na',
+    b?.connectedAt ? `connected ${formatDateFull(b.connectedAt)}` : '',
+    size?.width && size?.height ? `${size.width}×${size.height}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Google Lens, asked where else an image appears. */
+export function reverseImageSearchUrl(imageUrl) {
+  return `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(imageUrl)}`;
+}
+
+/** Cut at a word, with an ellipsis, when longer than `max` characters. */
+function clipWords(text, max) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max + 1).replace(/\s+\S*$/, '');
+  return `${cut || s.slice(0, max)}…`;
+}
+
+/**
+ * The words a block's page and its share card go by: `{ title, description,
+ * alt }`. The title is the block's name, a text block's words, or failing both
+ * the gallery's title; the description says which gallery it is one of; `alt`
+ * says what the card shows to somebody who can't see it.
+ */
+export function blockCopy(block, gallery = {}) {
+  const galleryTitle = arenaText(gallery.title) || gallery.slug || 'a gallery';
+  const name = blockName(block);
+  const isText = block?.type === 'text';
+  const title = name || (isText ? clipWords(block.text, 90) : '') || galleryTitle;
+  const n = Number.isFinite(gallery.blockCount) ? gallery.blockCount : null;
+  const description =
+    n && n > 1
+      ? `One of ${n.toLocaleString('en-US')} blocks in ${galleryTitle}.`
+      : `A block in ${galleryTitle}.`;
+  // are.na falls back to the title for alt text, so the same filename check.
+  const said = String(block?.alt || '').trim();
+  const picture = said && !FILENAME.test(said) ? said : name;
+  const alt = isText
+    ? clipWords(block.text, 300)
+    : picture
+      ? `${picture}, from ${galleryTitle}`
+      : `A picture from ${galleryTitle}`;
+  return { title, description, alt };
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**

@@ -18,36 +18,93 @@ import { SITE_HOST } from './linkPreviews.js';
 /** Where the experiments are listed. */
 export const EXPERIMENTING_PATH = '/experimenting';
 
-/** The page for one experiment: `/experimenting/{rkey}`. */
-export function experimentPath(rkey) {
-  return rkey ? `${EXPERIMENTING_PATH}/${encodeURIComponent(rkey)}` : EXPERIMENTING_PATH;
+/**
+ * The address an experiment's own page answers to: its `slug` when it has
+ * one, else the name of the built-in demo its link leads to, else its record
+ * key. The record key never changes (every reaction points at it), so the
+ * slug is a field of the record rather than the key, and the old
+ * `/experimenting/{rkey}` address keeps working beside it (findExperiment).
+ */
+export function experimentSlug(record) {
+  const own = cleanSlug(record?.value?.slug);
+  if (own) return own;
+  const demo = builtInFor(record?.value);
+  if (demo) return demo.name;
+  return rkeyFromAtUri(record?.uri) || '';
 }
 
 /**
- * Experiments that are pages of this site, built into it, rather than links
- * away from it. Each sits under the bench in the place an experiment's record
- * key would be, so the router and the edge both ask isExperimentPagePath
- * before treating such a path as a record: asked for as one it would 404. A
- * record key is a TID, and none of these is one.
- *
- * The first is /experimenting/culturing, a bench of simulated petri dishes.
- * Its experiment record points its "Try it" here. The second is
- * /experimenting/sunfarming, a small game about building a solar farm on an
- * island. The third is /experimenting/atmospheric-workbench, a sky on a
- * bench: clouds to shape, and halos and rainbows traced a ray at a time.
- *
- * Each is a package of its own under experiments/ (experiments/culturing,
- * experiments/sunfarming, experiments/atmospheric-workbench) that the site
- * only imports; see experiments/README.md for that arrangement.
+ * A slug as an address can carry it: lowercase letters, digits and single
+ * hyphens. Anything else typed is folded into that ("Nesting, take 2" →
+ * "nesting-take-2"), so a slug can be written by hand without a rule to learn.
  */
-export const CULTURING_PATH = `${EXPERIMENTING_PATH}/culturing`;
-export const SUNFARMING_PATH = `${EXPERIMENTING_PATH}/sunfarming`;
-export const ATMOSPHERIC_WORKBENCH_PATH = `${EXPERIMENTING_PATH}/atmospheric-workbench`;
-export const EXPERIMENT_PAGE_PATHS = Object.freeze([
-  CULTURING_PATH,
-  SUNFARMING_PATH,
-  ATMOSPHERIC_WORKBENCH_PATH,
-]);
+export function cleanSlug(raw) {
+  return String(raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The page for one experiment: `/experimenting/{slug}`. Takes the record, or
+ * a slug or record key as a string.
+ */
+export function experimentPath(recordOrKey) {
+  const key = typeof recordOrKey === 'string' ? recordOrKey : experimentSlug(recordOrKey);
+  return key ? `${EXPERIMENTING_PATH}/${encodeURIComponent(key)}` : EXPERIMENTING_PATH;
+}
+
+/**
+ * The experiments built into this site, each a package of its own under
+ * experiments/ that the site only imports (see experiments/README.md).
+ *
+ * An experiment has two pages. `/experimenting/{slug}` is about it: the
+ * picture, the write-up, the reactions. `/experimenting/{name}/demo` is the
+ * thing itself, which for all but the atmospheric workbench takes the whole
+ * window (`immersive`; see experiments/CLAUDE.md). The demo's address is
+ * fixed by its package name, so it stays put when the record's slug changes.
+ *
+ * Each also ships a share image (`og.jpg` at its package root), which the
+ * build serves at demoImagePath(name). It is the demo page's og:image, and
+ * the picture its record shows when the record says to use the demo's.
+ *
+ * Until 2026-11-29 the demos themselves sat at `/experimenting/{name}`.
+ * That address is now the experiment's own page, one tap from the demo, and
+ * a record whose link still names it is read as naming the demo
+ * (builtInFor).
+ */
+export const BUILT_IN_EXPERIMENTS = Object.freeze(
+  [
+    { name: 'culturing', immersive: true },
+    { name: 'sunfarming', immersive: true },
+    { name: 'atmospheric-workbench', immersive: false },
+    { name: 'reality-map', immersive: true },
+    { name: 'flatland', immersive: true },
+  ].map((e) => Object.freeze(e)),
+);
+
+/** Where a built-in experiment's demo runs. */
+export function demoPath(name) {
+  return `${EXPERIMENTING_PATH}/${name}/demo`;
+}
+
+/** Where the build serves a built-in demo's share image. */
+export function demoImagePath(name) {
+  return `/data/experiments/${name}.jpg`;
+}
+
+export const CULTURING_PATH = demoPath('culturing');
+export const SUNFARMING_PATH = demoPath('sunfarming');
+export const ATMOSPHERIC_WORKBENCH_PATH = demoPath('atmospheric-workbench');
+export const REALITY_MAP_PATH = demoPath('reality-map');
+export const FLATLAND_PATH = demoPath('flatland');
+
+/** Every built-in demo's address. */
+export const EXPERIMENT_PAGE_PATHS = Object.freeze(BUILT_IN_EXPERIMENTS.map((e) => demoPath(e.name)));
 
 const withoutTrailingSlash = (pathname) => String(pathname || '').replace(/\/+$/, '');
 
@@ -56,16 +113,72 @@ export function isExperimentPagePath(pathname) {
 }
 
 /**
- * The built-in experiments that take the whole window: a game, or a bench
- * worked with its tools laid over it, rather than a page with something to
- * look at on it. On one of these none of the site's own interface is drawn
- * (no bars, no dock, no inspect layer; App.jsx asks this to decide), and the
- * experiment carries the way back out itself.
+ * The built-in demos that take the whole window. On one of these none of the
+ * site's own interface is drawn (no bars, no dock, no inspect layer; App.jsx
+ * asks this to decide), and the experiment carries the way back out itself.
  */
-export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze([SUNFARMING_PATH, CULTURING_PATH]);
+export const IMMERSIVE_EXPERIMENT_PATHS = Object.freeze(
+  BUILT_IN_EXPERIMENTS.filter((e) => e.immersive).map((e) => demoPath(e.name)),
+);
 
 export function isImmersiveExperimentPath(pathname) {
   return IMMERSIVE_EXPERIMENT_PATHS.includes(withoutTrailingSlash(pathname));
+}
+
+/**
+ * The built-in experiments that no record points at yet, so are on no bench:
+ * a record (a draft included) whose link leads to the demo takes it. The
+ * admin offers each of these as a record to add.
+ */
+export function builtInsWithoutRecords(records) {
+  const taken = new Set(
+    (Array.isArray(records) ? records : []).map((r) => builtInFor(r?.value)).filter(Boolean),
+  );
+  return BUILT_IN_EXPERIMENTS.filter((e) => !taken.has(e));
+}
+
+/**
+ * A new record for a built-in experiment, filled in from what its package
+ * says about itself (`title` and `pitch` from its meta): its demo as the link,
+ * its name as the slug, the demo's share image as its picture. A prototype,
+ * since there is a demo to try, and open for reactions. Null for a name that
+ * isn't a built-in.
+ */
+export function builtInRecordDraft(name, { title = '', pitch = '' } = {}) {
+  const demo = BUILT_IN_EXPERIMENTS.find((e) => e.name === name);
+  if (!demo) return null;
+  return {
+    title: String(title || demo.name),
+    slug: demo.name,
+    ...(pitch ? { pitch: String(pitch) } : {}),
+    kind: 'prototype',
+    url: `https://${SITE_HOST}${demoPath(demo.name)}`,
+    imageFrom: 'demo',
+    status: 'open',
+  };
+}
+
+/**
+ * The built-in experiment at a path on this site: its demo's address, or the
+ * address the demo had before it moved. Null for any other path.
+ */
+export function builtInAtPath(pathname) {
+  const path = withoutTrailingSlash(pathname);
+  return (
+    BUILT_IN_EXPERIMENTS.find(
+      (e) => path === demoPath(e.name) || path === `${EXPERIMENTING_PATH}/${e.name}`,
+    ) || null
+  );
+}
+
+/**
+ * The built-in experiment a record's link leads to, or null. Read off the
+ * path alone, whatever host the link was written with (a preview deployment,
+ * a dev server), since that host is this site's too.
+ */
+export function builtInFor(value) {
+  const link = experimentLink(value);
+  return link ? builtInAtPath(new URL(link.href).pathname) : null;
 }
 
 /** The at-uri reactions point at: the experiment record on my repo. */
@@ -79,12 +192,14 @@ export const REACTION_SOURCE = `${EXPERIMENT_REACTION_NSID}:subject`;
 /* ── the vocabulary ───────────────────────────────────────────────────────── */
 
 /**
- * The three verdicts, in the order they are offered. `label` is the button,
- * `tally` the same thing counted ("4 more of this"), and `said` how one
- * person's reaction reads beside their note.
+ * The two verdicts, an upvote and a downvote, in the order they are offered.
+ * `key` is what the record stores; `label` is the button, `tally` the same
+ * thing counted ("4 more of this"), and `said` how one person's reaction reads
+ * beside their note.
  *
  * The lexicon leaves `reaction` an open string, so a record carrying anything
  * else is still a reaction; it just isn't one of these (see tallyReactions).
+ * That includes `curious`, a third verdict offered until 2026-11-29.
  */
 export const REACTIONS = Object.freeze([
   Object.freeze({
@@ -93,13 +208,6 @@ export const REACTIONS = Object.freeze([
     tally: 'more of this',
     said: 'wants more of this',
     hint: 'Build it. I’d want this.',
-  }),
-  Object.freeze({
-    key: 'curious',
-    label: 'Curious',
-    tally: 'curious',
-    said: 'is curious',
-    hint: 'Interested, not sold yet.',
   }),
   Object.freeze({
     key: 'pass',
@@ -159,12 +267,6 @@ export function experimentDate(record) {
   return tidToTimestamp(rkeyFromAtUri(record?.uri)) || null;
 }
 
-/** The picture's address and alt text, or null when it has none to show. */
-export function experimentImage(value) {
-  const url = value?.image?._url;
-  if (!url) return null;
-  return { url, alt: String(value?.imageAlt || '').trim() };
-}
 
 /** The host this page is being read at, when there is a page. */
 function hostHere() {
@@ -188,15 +290,56 @@ export function experimentLink(value, { here = hostHere() } = {}) {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     const host = url.host.replace(/^www\./, '');
     const local = host === SITE_HOST || (Boolean(here) && url.host === here);
+    // A built-in demo named by the address it had before it moved under
+    // /demo is read as the demo, not as the experiment's own page.
+    const demo = local ? builtInAtPath(url.pathname) : null;
+    const pathname = demo ? demoPath(demo.name) : url.pathname;
     return {
       href: url.href,
       host,
       local,
-      path: local ? `${url.pathname}${url.search}${url.hash}` : null,
+      path: local ? `${pathname}${url.search}${url.hash}` : null,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Where an experiment's picture comes from, as the record's `imageFrom` says:
+ * `upload` (its own `image`), `demo` (the share image of the page its link
+ * leads to) or `none`. Left unset, it is the uploaded picture when there is
+ * one and the demo's otherwise.
+ */
+export const PICTURE_SOURCES = Object.freeze(['demo', 'upload', 'none']);
+
+export function pictureSource(value) {
+  const set = String(value?.imageFrom || '');
+  if (PICTURE_SOURCES.includes(set)) return set;
+  return value?.image?._url ? 'upload' : 'demo';
+}
+
+/**
+ * The picture to show for an experiment, or null for none: `{ url, alt }`.
+ *
+ * A built-in demo's share image is a file of this site, so its address is
+ * known here. Any other page's is its og:image, which has to be read off the
+ * page first: then `url` is null and `lookup` is the page to read it from
+ * (useExperimentPicture does that). `imageAlt` describes whichever is shown.
+ */
+export function experimentPicture(value, opts) {
+  const alt = String(value?.imageAlt || '').trim();
+  const source = pictureSource(value);
+  if (source === 'none') return null;
+  if (source === 'upload') {
+    const url = value?.image?._url;
+    return url ? { url, alt } : null;
+  }
+  const link = experimentLink(value, opts);
+  if (!link) return null;
+  const demo = builtInAtPath(new URL(link.href).pathname);
+  if (demo) return { url: demoImagePath(demo.name), alt };
+  return link.local ? null : { url: null, alt, lookup: link.href };
 }
 
 /**
@@ -238,25 +381,24 @@ export function listExperiments(records, { includeDrafts = false } = {}) {
  * written with. The newest wins if two point at one page.
  */
 export function experimentForPage(records, path) {
-  const want = String(path || '').replace(/\/+$/, '');
+  const want = builtInAtPath(path);
   if (!want) return null;
-  return (
-    listExperiments(records).find((r) => {
-      const link = experimentLink(r.value);
-      if (!link) return false;
-      try {
-        return new URL(link.href).pathname.replace(/\/+$/, '') === want;
-      } catch {
-        return false;
-      }
-    }) || null
-  );
+  return listExperiments(records).find((r) => builtInFor(r.value) === want) || null;
 }
 
-/** The experiment with this record key among `records`, or null. */
-export function findExperiment(records, rkey, opts) {
-  if (!rkey) return null;
-  return listExperiments(records, opts).find((r) => rkeyFromAtUri(r.uri) === rkey) || null;
+/**
+ * The experiment a `/experimenting/{key}` address names among `records`, or
+ * null. The key is its slug (experimentSlug) or, for a link from before it
+ * had one, its record key. The newest wins if two share a slug.
+ */
+export function findExperiment(records, key, opts) {
+  if (!key) return null;
+  const list = listExperiments(records, opts);
+  return (
+    list.find((r) => experimentSlug(r) === key) ||
+    list.find((r) => rkeyFromAtUri(r.uri) === key) ||
+    null
+  );
 }
 
 /**
@@ -328,7 +470,7 @@ export function standingReactions(reactions, hiddenUris = null) {
 }
 
 /**
- * Counts by verdict: `{ total, more, curious, pass, other }`. `total` is
+ * Counts by verdict: `{ total, more, pass, other }`. `total` is
  * everyone who reacted; `other` is reactions in a word this page doesn't
  * offer, counted but not named.
  */
@@ -345,7 +487,7 @@ export function tallyReactions(standing) {
 }
 
 /**
- * A tally in words: "4 more of this · 2 curious". Verdicts nobody chose are
+ * A tally in words: "4 more of this · 2 not for me". Verdicts nobody chose are
  * left out, and with no reactions at all it is ''.
  */
 export function tallyLine(tally) {

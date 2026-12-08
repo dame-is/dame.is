@@ -332,6 +332,33 @@ async function takeChoice(convoId, n) {
   return liveOptions(rows?.[0])?.[n - 1]?.command ?? null;
 }
 
+/**
+ * A reply that ends in a question: `{ commands, describe }`, which whoever
+ * sends the reply stores so a 👍, "yes" or "continue" runs exactly that.
+ */
+const asking = (reply, question) =>
+  question ? { ...reply, pending: question } : reply;
+
+/**
+ * Send a reply and store the questions it asks. The line that says what a 👍
+ * does is added here, next to the store, so the reply never promises a yes
+ * that nothing is waiting for.
+ */
+async function sendAsking(send, convoId, text, asked = [], log = () => {}) {
+  if (!asked.length) return send(text);
+  const ids = await send(
+    `${text}\n\n${confirmLine(asked.map((p) => p.describe))}`,
+  );
+  await savePending(convoId, {
+    commands: asked.flatMap((p) => p.commands),
+    describe: asked.map((p) => p.describe).join('; '),
+    messageIds: ids,
+  }).catch((err) =>
+    log('Could not store the question', { err: String(err?.message || err) }),
+  );
+  return ids;
+}
+
 /** Render options as the numbered menu dame picks from. */
 function renderChoices(options) {
   return options.map((o, i) => `${i + 1}. ${o.label}`).join('\n');
@@ -618,16 +645,26 @@ export async function runCommand(
     }
     if (cmd.labels?.length) {
       const out = await applyPlanToTriage(writeAgent, plan, cmd.labels[0]);
-      return say(
-        out.added
-          ? `${out.message}\n\nSee exactly who: ${planLink(cmd.code, { state: 'added' })}`
-          : out.message,
-        out.added
-          ? [
-              { label: `Undo those ${out.added}`, command: `undo ${cmd.code}` },
-              { label: 'Show me the record', command: 'history' },
-            ]
-          : null,
+      const head = out.next ? out.summary : out.message;
+      return asking(
+        say(
+          out.added
+            ? `${head}\n\nSee exactly who: ${planLink(cmd.code, { state: 'added' })}`
+            : head,
+          out.added
+            ? [
+                {
+                  label: `Undo those ${out.added}`,
+                  command: `undo ${cmd.code}`,
+                },
+                { label: 'Show me the record', command: 'history' },
+              ]
+            : null,
+        ),
+        out.next && {
+          commands: [out.next],
+          describe: `add the other ${out.remaining} read as ${cmd.labels[0]} from plan ${shortCode(plan.id)}`,
+        },
       );
     }
 
@@ -646,21 +683,33 @@ export async function runCommand(
     const out = await applyPlan(writeAgent, plan, bands, {
       kinds: cmd.kinds?.length ? cmd.kinds : null,
     });
+    // The rest of a batch that stopped at the cap is a question a "continue"
+    // or a 👍 answers. Typed back as a command it went to the agent, which
+    // could not approve likers only and scanned the post again to manage it.
+    const head = out.next ? out.summary : out.message;
     // Offer the way back with the receipt, while the code is still in front of
     // her. An undo you have to go and look up is one you will not use.
-    return say(
-      out.added
-        ? `${out.message}\n\nSee exactly who: ${planLink(shortCode(plan.id), { state: 'added' })}`
-        : out.message,
-      out.added
-        ? [
-            {
-              label: `Undo those ${out.added}`,
-              command: `undo ${shortCode(plan.id)}`,
-            },
-            { label: 'Show me the record', command: 'history' },
-          ]
-        : null,
+    return asking(
+      say(
+        out.added
+          ? `${head}\n\nSee exactly who: ${planLink(shortCode(plan.id), { state: 'added' })}`
+          : head,
+        out.added
+          ? [
+              {
+                label: `Undo those ${out.added}`,
+                command: `undo ${shortCode(plan.id)}`,
+              },
+              { label: 'Show me the record', command: 'history' },
+            ]
+          : null,
+      ),
+      out.next && {
+        commands: [out.next],
+        describe: `add the other ${out.remaining} ${
+          cmd.kinds?.length ? cmd.kinds.join(' and ') : `in ${bands.join(', ')}`
+        } from plan ${shortCode(plan.id)}`,
+      },
     );
   }
 
@@ -1057,6 +1106,7 @@ async function runPending(
   { writeAgent, getIo, convoId, generate, model, log },
 ) {
   const lines = [];
+  const asked = [];
   let failed = false;
   for (const command of pending.commands || []) {
     try {
@@ -1101,13 +1151,14 @@ async function runPending(
         log,
       });
       lines.push(reply.text);
+      if (reply.pending) asked.push(reply.pending);
       if (/^(That failed|I could not|No plan)/.test(reply.text)) failed = true;
     } catch (err) {
       lines.push(`That failed: ${String(err?.message || err).slice(0, 200)}`);
       failed = true;
     }
   }
-  return { text: lines.join('\n\n'), failed };
+  return { text: lines.join('\n\n'), failed, asked };
 }
 
 /**
@@ -1215,7 +1266,7 @@ async function withoutModel({
           { commands: picked.map((o) => o.command) },
           ctx,
         );
-        await send(out.text);
+        await sendAsking(send, convoId, out.text, out.asked, log);
         log('Answered a card', { keys: keys.join(','), ok: !out.failed });
         return {
           convoId,
@@ -1468,7 +1519,7 @@ export async function runDmPass({
       model: activeModel,
       log,
     });
-    await send(out.text);
+    await sendAsking(send, r.convoId, out.text, out.asked, log);
     log('Ran a confirmed change', {
       via: 'reaction',
       commands: pending.commands.join(' | '),
@@ -1549,7 +1600,7 @@ export async function runDmPass({
             model: activeModel,
             log,
           });
-          await send(out.text);
+          await sendAsking(send, entry.convoId, out.text, out.asked, log);
           log('Ran a confirmed change', {
             via: 'reply',
             commands: pending.commands.join(' | '),
@@ -1812,7 +1863,13 @@ export async function runDmPass({
         ) {
           outcome = 'done';
         }
-        await send(reply.text);
+        await sendAsking(
+          send,
+          entry.convoId,
+          reply.text,
+          reply.pending ? [reply.pending] : [],
+          log,
+        );
         await offerChoices(entry.convoId, options, reply.lastPost);
         log('Ran a command', {
           action: cmd.action,

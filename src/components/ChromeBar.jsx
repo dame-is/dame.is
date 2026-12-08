@@ -761,11 +761,12 @@ const ChromeBarBottom = memo(function ChromeBarBottom({
   // The owner's edit record for THIS page, if any — guarded on the stamped path
   // so a stale value can't leak across a route change, and on the owner's repo
   // (only those are editable). Home has no such record, so it stays null.
+  const pageEditTarget = pageRecord?.editAtUri || pageRecord?.atUri;
   const pageEditUri =
     pageRecord &&
     pageRecord.path === location.pathname &&
-    String(pageRecord.atUri).startsWith(`at://${ME_DID}/`)
-      ? pageRecord.atUri
+    String(pageEditTarget).startsWith(`at://${ME_DID}/`)
+      ? pageEditTarget
       : null;
   // The pencil reads as "open" both in select/moderation mode and while a
   // page editor it opened directly is showing.

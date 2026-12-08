@@ -603,6 +603,47 @@ describe('record pages', () => {
   });
 });
 
+describe('one block of a curating gallery', () => {
+  const gallery = { slug: 'weird-dog-photos-only', arenaSlug: 'weird-dog-photos-only', title: 'weird dog photos only', blockCount: 223 };
+  const block = {
+    id: 21877625,
+    type: 'image',
+    title: 'Dougie Wallace',
+    alt: 'Dougie Wallace',
+    large: 'https://images.are.na/large/21877625',
+    thumb: { src: 'https://images.are.na/small/21877625' },
+    width: 1235,
+    height: 927,
+    connectedAt: '2024-11-03T14:06:14Z',
+  };
+  const snapshots = { 'curating-weird-dog-photos-only': { gallery, blocks: [block] } };
+
+  it('gives a block its own title and card, and keeps it out of an index', async () => {
+    worldFetch({ snapshots, records: { 'is.dame.arena.mirror.block/21877625': { kind: 'image' } } });
+    const { res, body } = await html('/curating/weird-dog-photos-only/21877625');
+    expect(res.status).toBe(200);
+    expect(body).toContain('<title>Dougie Wallace — dame.is</title>');
+    expect(metaContent(body, 'name', 'description')).toBe('One of 223 blocks in weird dog photos only.');
+    expect(metaContent(body, 'property', 'og:image')).toBe(
+      'https://dame.is/api/og?gallery=weird-dog-photos-only&amp;block=21877625',
+    );
+    expect(metaContent(body, 'property', 'og:image:alt')).toBe('Dougie Wallace, from weird dog photos only');
+    expect(body).toContain('<link rel="canonical" href="https://dame.is/curating/weird-dog-photos-only/21877625" />');
+    // Its record is the block's copy in the are.na mirror.
+    expect(body).toContain(`at://${ME_DID}/is.dame.arena.mirror.block/21877625`);
+    // Shareable, not indexed: the gallery is the page to be found.
+    expect(body).toContain('<meta name="robots" content="noindex" />');
+    expect(res.headers.get('x-robots-tag')).toBe('noindex');
+  });
+
+  it('404s a block the gallery doesn’t hold, and an address that isn’t a block', async () => {
+    worldFetch({ snapshots });
+    for (const p of ['/curating/weird-dog-photos-only/5', '/curating/weird-dog-photos-only/not-a-block']) {
+      expect((await get(p, { accept: HTML_ACCEPT })).status, p).toBe(404);
+    }
+  });
+});
+
 describe('a link to one passage of an essay', () => {
   const essay = () =>
     worldFetch({
@@ -746,27 +787,56 @@ describe('pages with no record behind them', () => {
 
   it('serves an experiment built into the site as a page rather than 404ing it as a record', async () => {
     worldFetch();
-    const page = await html('/experimenting/culturing');
+    const page = await html('/experimenting/culturing/demo');
     expect(page.res.status).toBe(200);
     expect(page.body).toContain('<title>Culturing — dame.is experimenting</title>');
     expect(page.body).not.toContain('content="noindex"');
-    // Its own card, not the bench's and not the site-wide default.
-    const image = page.body.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
-    const params = new URL(image.replace(/&amp;/g, '&')).searchParams;
-    expect(params.get('page')).toBe('/experimenting/culturing');
+    // A picture of itself, which its package ships and the build serves.
+    expect(metaContent(page.body, 'property', 'og:image')).toBe(
+      'https://dame.is/data/experiments/culturing.jpg',
+    );
     // The address it had before it was an experiment is no page at all.
     expect((await html('/culturing')).res.status).toBe(404);
   });
 
   it('does the same for an experiment that is a package of its own', async () => {
     worldFetch();
-    const page = await html('/experimenting/sunfarming');
+    const page = await html('/experimenting/sunfarming/demo');
     expect(page.res.status).toBe(200);
     expect(page.body).toContain('<title>Sunfarming — dame.is experimenting</title>');
     expect(page.body).not.toContain('content="noindex"');
-    const image = page.body.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
-    const params = new URL(image.replace(/&amp;/g, '&')).searchParams;
-    expect(params.get('page')).toBe('/experimenting/sunfarming');
+    expect(metaContent(page.body, 'property', 'og:image')).toBe(
+      'https://dame.is/data/experiments/sunfarming.jpg',
+    );
+  });
+
+  it('sends the demo’s old address on to the demo until an experiment takes it', async () => {
+    worldFetch({ snapshots: { experimenting: { experiments: [] } } });
+    const res = await get('/experimenting/reality-map?view=zoom', { accept: HTML_ACCEPT });
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')).pathname).toBe('/experimenting/reality-map/demo');
+    expect(new URL(res.headers.get('location')).search).toBe('?view=zoom');
+    // Once a record points at the demo, the address is that experiment's page.
+    worldFetch({
+      snapshots: {
+        experimenting: {
+          experiments: [
+            {
+              uri: `at://${ME_DID}/is.dame.experiment/3nest`,
+              cid: 'c',
+              value: {
+                title: 'Reality map',
+                url: 'https://dame.is/experimenting/reality-map/demo',
+                createdAt: '2026-11-29T00:00:00.000Z',
+              },
+            },
+          ],
+        },
+      },
+    });
+    const page = await html('/experimenting/reality-map');
+    expect(page.res.status).toBe(200);
+    expect(page.body).toContain('<title>Reality map — dame.is</title>');
   });
 
   it('draws the guestbook as its signers, with the page’s plain card behind it', async () => {

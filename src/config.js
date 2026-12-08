@@ -171,6 +171,12 @@ export const RATIOED_PATH = 'ratioed';
 // `arena-mirror/` (see scripts/mirror-arena.mjs + api/mirror-arena.js).
 export const ARENA_USER = 'dame';
 
+// Where the mirror keeps each block, keyed by its are.na id (arena-mirror's
+// default nsidBase, which api/mirror-arena.js doesn't override). A block's page
+// on /curating names its record here as the page's own, once the mirror has
+// caught up with it: the mirror runs once a day.
+export const ARENA_MIRROR_BLOCK_NSID = 'is.dame.arena.mirror.block';
+
 /**
  * Legacy verb-or-shorthand → NSID lookup. Existing call sites
  * (`COLLECTIONS.now`, `COLLECTIONS.listen`, `COLLECTIONS.leaflet`, …) keep

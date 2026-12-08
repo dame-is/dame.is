@@ -1,0 +1,29 @@
+{
+  "name": "@dame-is/flatland",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A climb from a point to a fourth dimension, after Edwin Abbott's Flatland, and a small town of it to roam.",
+  "exports": {
+    ".": "./src/index.js",
+    "./meta": "./src/meta.js",
+    "./og.jpg": "./og.jpg"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.2",
+    "vitest": "^4.1.11"
+  }
+}

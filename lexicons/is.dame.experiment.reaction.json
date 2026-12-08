@@ -18,8 +18,8 @@
           "reaction": {
             "type": "string",
             "maxLength": 64,
-            "knownValues": ["more", "curious", "pass"],
-            "description": "The verdict. more: build this, I want it. curious: interested, not sold yet. pass: not for me. An open set, so a reader should show a value it doesn't know as plain text or leave it out of the tally, never fail."
+            "knownValues": ["more", "pass"],
+            "description": "The verdict, an upvote or a downvote. more: build this, I want it. pass: not for me. Records written before 2026-11-29 may also say curious (interested, not sold yet), a third verdict no longer offered. An open set, so a reader should show a value it doesn't know as plain text or leave it out of the tally, never fail."
           },
           "text": {
             "type": "string",

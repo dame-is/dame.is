@@ -104,6 +104,7 @@ describe('buildCrumbs', () => {
       '/blogging/slug',
       '/listening/albums/slug',
       '/curating/slug',
+      '/curating/slug/22934342',
       '/mothing/2026-10-16',
       '/oauth/callback',
     ];

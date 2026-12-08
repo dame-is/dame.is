@@ -447,8 +447,12 @@ before, apart from the reactions.
   that message, runs exactly those commands through the classic path, with no
   model; "no" or 👎 drops them. Anything else you say lets the question lapse,
   so a later "yes" cannot run something the conversation has moved past.
-  Questions expire after 30 minutes. A change aimed at someone the agent found
-  by itself is never put to you this way. A stranger's post that talked the
+  Questions expire after 30 minutes. An approval that stops at the 500 cap asks
+  the same way about the rest (_👍 or "yes" to: add the other 185 likers from
+  plan 75aa8c97_), and "continue", "keep going" or "do the rest" count as yes.
+  Before this, "continue" went to the agent, which had no way to approve likers
+  only and scanned the post again as a new plan to manage it. A change aimed at
+  someone the agent found by itself is never put to you this way. A stranger's post that talked the
   model into "block @x" must not get as far as a one-tap yes.
 - **The post card.** A post sent with no words gets counts instead of a menu:
   who wrote it, who engaged and how, by band, how many are already on the
@@ -954,8 +958,19 @@ _"you were in a category I approved"_ and _"I read your profile and decided"_ ar
 different answers to the same question.
 
 One approval writes at most **500** accounts and says how many are left;
-sending it again continues. The reply quotes the cost before you approve, in the
-ceiling that actually binds — see below.
+👍, "yes" or "continue" adds the rest, and so does sending it again. The reply
+quotes the cost before you approve, in the ceiling that actually binds — see
+below.
+
+`approve <code> likers` on a scan of everyone adds its likers in every band but
+PROTECTED, read from each account's recorded engagement. `approved_bands` never
+said "likers only", so that approval read back as everyone and the agent once
+told you reposters "may have gone on" when none had. `totals.approved_who` now
+records which engagements a plan's band approvals were limited to
+(`["likers"]`, or `["everyone"]`). It only grows, so a narrow approval cannot
+hide a wide one, and it is absent on plans approved before it existed. The
+agent's `approve_plan` takes the same limit as `who`, and Activity shows it as
+_likers only_ on the plan.
 
 `undo` deletes the listitems a plan created. The decision rows **stay**, stamped
 `undone_at` and `undo_reason` rather than deleted: a log that erases what it
@@ -1363,8 +1378,9 @@ is why sessions are resumed rather than re-established.
 - **One list.** Commands act on `MOD_LIST_URI` and nothing else. Multiple lists
   and a separate watch list were considered and dropped.
 - **An approval writes 500 and an undo removes 1,000** per message, then says how
-  many are left. Sending the same command again continues; the cap costs a second
-  message rather than a truncated result.
+  many are left. Sending the same command again continues, and after an
+  approval a 👍 or "continue" does too; the cap costs a second message rather
+  than a truncated result.
 - **Undo scans the repo to find rkeys.** Listitem record keys are not stored, so
   an undo pages the moderator account's `listitem` collection to match by
   subject. Fine at 8,500 records; it is a linear scan and will not stay fine

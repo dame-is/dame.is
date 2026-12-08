@@ -1,5 +1,6 @@
-/* Experimenting — the bench (a list of experiments), an experiment's own
-   page, and the reactions under both. */
+/* Experimenting — the bench (drawn with the portfolio's plates and index,
+   from Creating.css and Feed.css), an experiment's own page, and the
+   reactions on it. */
 
 /* --- the bench ---------------------------------------------------------- */
 
@@ -13,164 +14,7 @@
   text-indent: 0;
 }
 
-.experiment-bench {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.experiment-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* An entry is a row of the page grid (theme.css): its number and date in the
-   note column, set to that column's right edge as the guestbook sets its line
-   numbers, and everything there is to read in the text column. On a phone
-   there is one column, and the number and date head the entry on one line. */
-.experiment-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: var(--space-2);
-  padding: var(--space-6) 0;
-  border-top: 1px solid var(--rule-soft);
-  /* A fragment link (a reaction written on the way back from a sign-in)
-     lands under the running head, not behind it. */
-  scroll-margin-top: calc(var(--chrome-h) + var(--space-5));
-}
-
-.experiment-entry:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-@media (min-width: 701px) {
-  .experiment-entry {
-    grid-template-columns: var(--note) minmax(0, var(--text));
-    column-gap: var(--gutter);
-  }
-}
-
-.experiment-entry-margin {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  font-family: var(--sans);
-  font-size: var(--text-meta);
-  line-height: 1.4;
-  color: var(--ink-muted);
-}
-
-.experiment-number {
-  font-family: var(--serif);
-  font-size: var(--text-base);
-  font-variant-numeric: oldstyle-nums tabular-nums;
-}
-
-/* The date in the register's small caps, as the guestbook dates its lines. */
-.experiment-date {
-  white-space: nowrap;
-  font-variant: all-small-caps;
-  font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: 0.07em;
-}
-
-/* On a phone the number reads "No. 7", since nothing else says what it is. */
-.experiment-number::before {
-  content: 'No.\00a0';
-}
-
-.experiment-date a,
-.experiment-date time {
-  color: inherit;
-}
-
-@media (min-width: 701px) {
-  .experiment-entry-margin {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0;
-    /* Level with the title's first line, past the facts line above it. */
-    padding-top: calc(var(--text-sm) * 1.4 + var(--space-2) + 0.5rem);
-    text-align: right;
-  }
-
-  .experiment-number::before {
-    content: none;
-  }
-}
-
-.experiment-entry-body {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.experiment-entry-body p {
-  margin: 0;
-  text-indent: 0;
-}
-
-/* A draft, which only its author is shown, reads as not yet there. */
-.experiment-entry.is-draft .experiment-title,
-.experiment-entry.is-draft .experiment-pitch,
-.experiment-entry.is-draft .experiment-figure {
-  opacity: 0.6;
-}
-
-/* What it is and where it stands: "prototype" and, once it has stopped taking
-   reactions, a tag saying how it came out. */
-.experiment-facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-height: calc(var(--text-sm) * 1.4);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-}
-
-.experiment-facts:empty {
-  display: none;
-}
-
-.experiment-title {
-  margin: 0;
-  font-family: var(--serif);
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: var(--leading-heading);
-  letter-spacing: -0.005em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
-.experiment-title a {
-  color: inherit;
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .experiment-title a:hover {
-    color: var(--accent);
-  }
-}
-
-/* The idea in a sentence or two: the loudest prose on the entry. */
-.experiment-pitch {
-  max-width: var(--measure);
-  font-size: var(--text-lg);
-  line-height: 1.5;
-  color: var(--ink-soft);
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-/* Its one picture: a screenshot, a sketch, a mock-up. Shown whole, on the
+/* Its picture: an upload, or the demo's share image. Shown whole, on the
    page's deeper tint, behind a hairline, so a picture with a pale edge still
    has one. */
 .experiment-figure {
@@ -193,22 +37,6 @@
   max-height: none;
 }
 
-.experiment-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
-}
-
-.experiment-entry-more {
-  font-size: var(--text-sm);
-  color: var(--ink-muted);
-}
-
-.experiment-entry-more a {
-  color: inherit;
-}
-
 /* An empty bench that says so. */
 .experiment-empty-eyebrow {
   margin: 0 0 var(--space-1);
@@ -225,8 +53,8 @@
 
 /* --- an experiment's own page ------------------------------------------- */
 
-/* Everything under the title keeps to the text column, as an essay's body
-   does; the title, the facts and the pitch above it are the page's own. */
+/* Everything under the title starts where the title does, across the type
+   area, rather than stepping in to the text column as an essay's body does. */
 .experiment-page {
   display: flex;
   flex-direction: column;
@@ -234,15 +62,13 @@
   min-width: 0;
 }
 
-@media (min-width: 701px) {
-  .experiment-page > * {
-    margin-inline-start: var(--text-inset);
-    max-width: var(--text);
-  }
-}
-
 .experiment-page p {
   text-indent: 0;
+}
+
+/* The write-up is read, so its lines keep to the essay measure. */
+.experiment-writeup {
+  max-width: var(--measure);
 }
 
 .experiment-page .experiment-figure {
@@ -276,7 +102,7 @@
 
 /* --- reacting ----------------------------------------------------------- */
 
-/* The ask and its three answers. On an experiment's own page it is set off
+/* The ask and its two answers. On an experiment's own page it is set off
    between hairlines, as the thing the page is for; on the bench it rides
    under its entry, quieter. */
 .experiment-react {

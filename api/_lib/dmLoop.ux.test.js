@@ -320,6 +320,49 @@ describe('the post card', () => {
     expect(sent[0]).toMatch(/Added 12/);
   });
 
+  // 2026-12-08: "likers" stopped at 500 and said to send the long approve
+  // command again. "continue" went to the agent instead, which scanned the
+  // post a second time to add the other 185.
+  it('stops at the cap with a question that "continue" answers without a model', async () => {
+    plans.proposePlan.mockResolvedValue(plan);
+    let { chat, sent } = chatWith([shared('m1', '')]);
+    await pass(chat);
+
+    plans.applyPlan.mockResolvedValueOnce({
+      ok: true,
+      added: 500,
+      remaining: 185,
+      next: 'approve 1c2d3e4f likers',
+      summary: 'Added 500 to the list. 185 left.',
+      message:
+        'Added 500 to the list. 185 left. Send "approve 1c2d3e4f likers" again to continue.',
+    });
+    ({ chat, sent } = chatWith([msg('m2', 'likers')]));
+    await pass(chat);
+    expect(sent[0]).toMatch(/^Added 500 to the list\. 185 left\.\n/);
+    expect(sent[0]).not.toContain('Send "approve');
+    expect(sent[0]).toMatch(
+      /👍 or "yes" to: add the other 185 likers from plan 1c2d3e4f$/,
+    );
+
+    const generate = vi.fn();
+    ({ chat, sent } = chatWith([msg('m3', 'continue')]));
+    await pass(chat, { generate });
+    expect(generate).not.toHaveBeenCalled();
+    expect(plans.proposePlan).toHaveBeenCalledTimes(1);
+    expect(plans.applyPlan).toHaveBeenCalledTimes(2);
+    expect(plans.applyPlan.mock.calls[1][2]).toEqual([
+      'UNKNOWN',
+      'PERIPHERAL',
+      'NOTABLE',
+      'CONNECTED',
+    ]);
+    expect(plans.applyPlan.mock.calls[1][3]).toEqual({ kinds: ['likers'] });
+    expect(sent[0]).toMatch(/Added 12/);
+    // Nothing left, so nothing is waiting for another yes.
+    expect(db.dm_choice[0].pending ?? null).toBe(null);
+  });
+
   it('blocks the author instead, when that is what a bare post means', async () => {
     config.value = { barePost: 'author' };
     const { chat } = chatWith([shared('m1', '')]);
