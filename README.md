@@ -588,6 +588,39 @@ tap follows the link as before.
   `cid`; without them (the block editor's preview) links are drawn exactly as
   before.
 
+## Search
+
+The search sheet (the magnifier in the bottom bar, or ⌘K / Ctrl+K) finds nav
+pages by name and Dame's Bluesky posts by meaning, across the whole post
+history. Every result is one of Dame's posts, linked to its page here; nothing
+is generated.
+
+- **The index.** Each `app.bsky.feed.post` record in the repo has a row in
+  `dameis.post_index` on the atpota.to Supabase project, with an embedding from
+  `openai/text-embedding-3-small` (1024 dimensions) through the Vercel AI
+  Gateway. What gets embedded is the post's text, link card and alt text, plus
+  the post it replies to or quotes, which is the setup that scored best when the
+  options were tested. Only Dame's own words are stored.
+  [`docs/sql/post-search.sql`](docs/sql/post-search.sql) creates it. The
+  `dameis` schema isn't exposed to PostgREST: the API reaches it through
+  `dameis_*` functions that only the service role can call.
+- **Keeping it current.** [`api/index-posts.js`](api/index-posts.js) runs
+  hourly. It lists posts from the PDS newest first until it meets ones it
+  already has, then carries on a slow pass through the rest of the repo from
+  where the last run stopped. Each listed page is compared with the index over
+  the same range of record keys, which is how deleted posts leave it. An empty
+  index fills itself at up to 2,500 posts an hour, or all at once with
+  `node scripts/index-posts.mjs`. The logic is in
+  [`api/_lib/postIndex.js`](api/_lib/postIndex.js).
+- **Searching.** [`api/search.js`](api/search.js) takes `?q=`, drops Dame's
+  name from the query ("what does Dame think about X" is a question about X),
+  embeds it and returns the closest posts. Answers are cached at the edge for
+  an hour per query, and an uncached one costs one embedding call of a few
+  tokens.
+
+Needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_GATEWAY_API_KEY` and
+`CRON_SECRET`, all set on the Vercel project.
+
 ## Local development
 
 ```sh
@@ -705,9 +738,9 @@ snapshots, so they cannot disagree about what exists:
 | `/feed.xml` | `buildAtomFeed` | Atom readers |
 | `/llms.txt` | [`og/llms.js`](og/llms.js) | agents — what the site is for, when to use it, when not to, and the unauthenticated atproto endpoint that serves the same data |
 
-There is no REST API to publish and none is planned: the AT Protocol repository
-behind the site is the read API, it needs no key, and `/llms.txt` names it with
-a working `curl`.
+There is no REST API to publish: the AT Protocol repository behind the site is
+the read API, it needs no key, and `/llms.txt` names it with a working `curl`.
+The one JSON endpoint, `/api/search`, exists for the site's own search sheet.
 
 ## Deploy hook setup
 

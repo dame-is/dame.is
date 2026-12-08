@@ -97,3 +97,74 @@
   color: var(--ink-soft);
   margin: 0 0.15em;
 }
+
+.search-sheet-hint kbd + kbd {
+  margin-left: 0;
+}
+
+/* Results: the matching nav pages, then posts. The list scrolls on its own so
+   the field stays put above it while the arrow keys walk down. */
+.search-sheet-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(28rem, 52dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--rule);
+}
+
+/* The last answer stays up, dimmed, while the next one loads. */
+.search-sheet-results.is-stale {
+  opacity: 0.55;
+}
+
+.search-sheet-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.search-sheet-result.is-active {
+  background: var(--page-edge);
+}
+
+.search-sheet-result:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.search-sheet-page {
+  font-family: var(--sans);
+  font-size: var(--text-base);
+  color: var(--accent);
+}
+
+.search-sheet-date {
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--mono-scale, 1));
+  color: var(--ink-faint);
+}
+
+.search-sheet-text {
+  font-family: var(--serif);
+  font-size: var(--text-base);
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* The sheet draws its own clear button; hide the browser's. */
+.search-sheet-field input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
