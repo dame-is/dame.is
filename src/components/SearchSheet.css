@@ -383,7 +383,7 @@
   min-height: 3.75rem;
 }
 
-@media (max-width: 34rem) {
+@media (max-width: 700px) {
   .search-a-row .search-row-link {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: 'verb date' 'body body';
@@ -601,7 +601,7 @@
   display: none;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 701px) {
   .search-e-split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     border-top: 1px solid var(--rule);
@@ -635,7 +635,7 @@
   }
 }
 
-@media (max-width: 34rem) {
+@media (max-width: 700px) {
   .search-e-row .search-row-link {
     grid-template-columns: 5.5rem minmax(0, 1fr);
   }
