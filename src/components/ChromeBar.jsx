@@ -56,10 +56,10 @@ import './ChromeBar.css';
 // bottom bar's presence/layout animation (fade in/out, slide to make room).
 const MotionLink = motion.create(Link);
 
-// Feed search is built and wired (SearchSheet + the `?q=` filter), but its
-// trigger is temporarily hidden from the bottom chrome. Flip this back to
-// `true` to restore the search button — nothing else needs to change.
-const SEARCH_ENABLED = false;
+// The search button in the bottom chrome (SearchSheet). Set to false to hide
+// it; ⌘K / Ctrl+K still opens the sheet, and a feed's `?q=` filter still
+// shows the button while it's active.
+const SEARCH_ENABLED = true;
 
 // How long the top chrome's size has to hold still before `--chrome-top-h`
 // is republished after a resize (see the effect that publishes it).
@@ -695,7 +695,7 @@ function ChipBody({ glyph: Glyph, sheetOpen = false, children }) {
 const TOOL_META = {
   sky: { word: 'sky', title: 'Sky: pick an hour of Dame’s sky to see the site in, and set the display' },
   filter: { word: 'filter', glyph: ListFilterPlus, title: 'Filter: choose what this feed shows' },
-  search: { word: 'search', glyph: Search, title: 'Search this feed' },
+  search: { word: 'search', glyph: Search, title: 'Search posts and pages' },
   info: { word: 'about', glyph: Info, title: 'About this site' },
   inspect: { word: 'inspect', glyph: Microscope, title: 'Inspect: show the AT Protocol records under the page' },
   print: { word: 'print', glyph: Printer, title: 'Print or save this resume as a PDF' },
