@@ -8,7 +8,6 @@ import { formatDateShort } from '../lib/time.js';
 import { PAGE_KIND, SEARCH_KINDS } from '../lib/searchKinds.js';
 import { ME_DID } from '../config.js';
 import {
-  blueskyUrl,
   fetchPostContext,
   resultCount,
   resultLabel,
@@ -26,11 +25,6 @@ const NO_FILTERS = { kinds: [], replies: true, sort: 'best' };
 // Answers already fetched this visit, by request URL, so retyping or
 // reopening the sheet doesn't ask again.
 const answers = new Map();
-
-// PROTOTYPE: which of the layout directions to draw. Set in the browser with
-// localStorage.setItem('search-variant', 'b'). Goes once one is chosen.
-const VARIANT =
-  (typeof localStorage !== 'undefined' && localStorage.getItem('search-variant')) || 'a';
 
 /** The query as /api/search reads it: whitespace collapsed, capped at 200. */
 function normalize(q) {
@@ -242,19 +236,6 @@ function SearchSheet() {
   }
 
   const listId = 'chrome-search-results';
-  const view = {
-    items,
-    active,
-    setActive,
-    go,
-    listRef,
-    listId,
-    context,
-    stale: stale && results.length > 0,
-    filters,
-    setFilters,
-    showFilters: query.length >= MIN_QUERY,
-  };
 
   return (
     <BottomSheet
@@ -262,7 +243,7 @@ function SearchSheet() {
       onClose={closePanel}
       title="Search"
       id="chrome-search-sheet"
-      className={`search-sheet-panel search-v-${VARIANT}`}
+      className="search-sheet-panel"
       bodyClassName="search-sheet-content"
     >
       <form className="search-sheet-form" onSubmit={handleSubmit} role="search">
@@ -296,47 +277,113 @@ function SearchSheet() {
           </p>
         )}
       </form>
-      {VARIANT === 'b' ? (
-        <GroupedView {...view} />
-      ) : VARIANT === 'c' ? (
-        <StackedView {...view} />
-      ) : VARIANT === 'd' ? (
-        <TabbedView {...view} />
-      ) : VARIANT === 'e' ? (
-        <PreviewView {...view} />
-      ) : (
-        <LedgerView {...view} />
+      {query.length >= MIN_QUERY && <Filters filters={filters} setFilters={setFilters} />}
+      {items.length > 0 && (
+        <ul
+          ref={listRef}
+          id={listId}
+          className={`search-sheet-results${stale ? ' is-stale' : ''}`}
+          aria-label="Results"
+        >
+          {items.map((item, i) => (
+            <li
+              key={item.key}
+              className={`search-row${i === active ? ' is-active' : ''}`}
+              onMouseMove={() => i !== active && setActive(i)}
+            >
+              <Link
+                to={item.to}
+                id={`${listId}-${i}`}
+                data-index={i}
+                className="search-row-link"
+                onClick={(e) => go(item.to, e)}
+              >
+                {item.page ? <PageRow page={item.page} /> : <ResultRow result={item.result} context={context} />}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </BottomSheet>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Pieces every layout uses
+// The filters and the rows
 
-function Pictures({ result, size = 'small' }) {
-  const pictures = resultPictures(result);
-  if (!pictures.length) return null;
+const toggle = (list, k) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
+
+/**
+ * Which kinds to search, all of them or the ones chosen, then the two ways to
+ * narrow or order them. "no replies" shows only while posts are searched,
+ * since nothing else replies.
+ */
+function Filters({ filters, setFilters }) {
+  const set = (change) => setFilters({ ...filters, ...change });
+  const posts = !filters.kinds.length || filters.kinds.includes('posting');
   return (
-    <span className={`search-pictures is-${size}`}>
-      {pictures.slice(0, 4).map((p) => (
-        <img key={p.src} src={p.src} alt={p.alt} loading="lazy" decoding="async" />
-      ))}
-    </span>
+    <div className="search-filters">
+      <div className="search-kinds" role="group" aria-label="Kinds">
+        <button type="button" aria-pressed={!filters.kinds.length} onClick={() => set({ kinds: [] })}>
+          everything
+        </button>
+        {SEARCH_KINDS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={filters.kinds.includes(k)}
+            onClick={() => set({ kinds: toggle(filters.kinds, k) })}
+          >
+            {k}
+          </button>
+        ))}
+      </div>
+      <div className="search-options" role="group" aria-label="Options">
+        {posts && (
+          <button type="button" aria-pressed={!filters.replies} onClick={() => set({ replies: !filters.replies })}>
+            no replies
+          </button>
+        )}
+        <button
+          type="button"
+          aria-pressed={filters.sort === 'new'}
+          onClick={() => set({ sort: filters.sort === 'new' ? 'best' : 'new' })}
+        >
+          newest first
+        </button>
+      </div>
+    </div>
   );
 }
 
-function LinkCard({ result }) {
-  const link = resultLink(result);
-  if (!link) return null;
+const dateOf = (result) => (result.createdAt ? formatDateShort(result.createdAt) : '');
+
+/** A row of the ledger: the verb it's filed under, the thing, its date. */
+function ResultRow({ result, context }) {
   return (
-    <span className="search-link">
-      {link.thumb && <img src={link.thumb} alt="" loading="lazy" decoding="async" />}
-      <span className="search-link-words">
-        <span className="search-link-title">{link.title}</span>
-        <span className="search-link-host">{link.host}</span>
+    <>
+      <span className="search-verb">{resultLabel(result)}</span>
+      <span className="search-body">
+        <Context result={result} context={context} />
+        <Words result={result} />
+        <LinkCard result={result} />
+        <Pictures result={result} />
       </span>
-    </span>
+      <span className="search-date">{dateOf(result)}</span>
+    </>
+  );
+}
+
+function PageRow({ page }) {
+  return (
+    <>
+      <span className="search-verb">page</span>
+      <span className="search-body">
+        <span className="search-page-label">{page.label}</span>
+        {page.text && <span className="search-sub">{page.text}</span>}
+      </span>
+      <span className="search-date" />
+    </>
   );
 }
 
@@ -372,7 +419,7 @@ function Context({ result, context }) {
 }
 
 /** The result's own words: a title over its text, or just the text. */
-function Words({ result, clamp = 3 }) {
+function Words({ result }) {
   const { title, kind } = result;
   // Blank lines would spend the few lines a preview has.
   const text = result.text.replace(/\n\s*\n+/g, '\n');
@@ -381,440 +428,35 @@ function Words({ result, clamp = 3 }) {
   return (
     <span className="search-words">
       {title && <span className="search-title">{title}</span>}
-      {lead && (
-        <span className={title ? 'search-sub' : 'search-text'} style={{ WebkitLineClamp: clamp }}>
-          {lead}
-        </span>
-      )}
+      {lead && <span className={title ? 'search-sub' : 'search-text'}>{lead}</span>}
       {plays && <span className="search-sub">{plays}</span>}
     </span>
   );
 }
 
-const dateOf = (result) => (result.createdAt ? formatDateShort(result.createdAt) : '');
-
-function BlueskyLink({ result }) {
-  const href = blueskyUrl(result);
-  if (!href) return null;
+function LinkCard({ result }) {
+  const link = resultLink(result);
+  if (!link) return null;
   return (
-    <a className="search-bsky" href={href} target="_blank" rel="noreferrer">
-      on Bluesky
-    </a>
-  );
-}
-
-/** A page row: the same in every layout. */
-function PageRow({ item }) {
-  return (
-    <span className="search-page">
-      <span className="search-page-label">{item.page.label}</span>
-      {item.page.text && <span className="search-page-text">{item.page.text}</span>}
+    <span className="search-link">
+      {link.thumb && <img src={link.thumb} alt="" loading="lazy" decoding="async" />}
+      <span className="search-link-words">
+        <span className="search-link-title">{link.title}</span>
+        <span className="search-link-host">{link.host}</span>
+      </span>
     </span>
   );
 }
 
-/** One list row, with the link that is the option and any links beside it. */
-function Row({ item, i, view, className = '', children, after = null }) {
-  const { active, setActive, go, listId } = view;
+function Pictures({ result }) {
+  const pictures = resultPictures(result);
+  if (!pictures.length) return null;
   return (
-    <li
-      className={`search-row ${className}${after ? ' has-aside' : ''}${i === active ? ' is-active' : ''}`}
-      onMouseMove={() => i !== active && setActive(i)}
-    >
-      <Link
-        to={item.to}
-        id={`${listId}-${i}`}
-        data-index={i}
-        className="search-row-link"
-        onClick={(e) => go(item.to, e)}
-      >
-        {children}
-      </Link>
-      {after}
-    </li>
-  );
-}
-
-function List({ view, children, className = '' }) {
-  if (!view.items.length) return null;
-  return (
-    <ul
-      ref={view.listRef}
-      id={view.listId}
-      className={`search-sheet-results ${className}${view.stale ? ' is-stale' : ''}`}
-      aria-label="Results"
-    >
-      {children}
-    </ul>
-  );
-}
-
-function toggleKind(filters, kind) {
-  const has = filters.kinds.includes(kind);
-  return { ...filters, kinds: has ? filters.kinds.filter((k) => k !== kind) : [...filters.kinds, kind] };
-}
-
-// ---------------------------------------------------------------------------
-// A: the ledger. Verb in the margin, the thing, the date; filters as a line of
-// words under the field.
-
-function LedgerView(view) {
-  const { items, filters, setFilters, context, showFilters } = view;
-  return (
-    <>
-      {showFilters && (
-        <div className="search-a-filters" role="group" aria-label="Filters">
-          <button
-            type="button"
-            aria-pressed={!filters.kinds.length}
-            onClick={() => setFilters({ ...filters, kinds: [] })}
-          >
-            everything
-          </button>
-          {SEARCH_KINDS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={filters.kinds.includes(k)}
-              onClick={() => setFilters(toggleKind(filters, k))}
-            >
-              {k}
-            </button>
-          ))}
-          <span className="search-a-sep" aria-hidden="true" />
-          <button
-            type="button"
-            aria-pressed={!filters.replies}
-            onClick={() => setFilters({ ...filters, replies: !filters.replies })}
-          >
-            no replies
-          </button>
-          <button
-            type="button"
-            aria-pressed={filters.sort === 'new'}
-            onClick={() => setFilters({ ...filters, sort: filters.sort === 'new' ? 'best' : 'new' })}
-          >
-            newest first
-          </button>
-        </div>
-      )}
-      <List view={view} className="search-a-list">
-        {items.map((item, i) =>
-          item.page ? (
-            <Row key={item.key} item={item} i={i} view={view} className="search-a-row">
-              <span className="search-a-verb">page</span>
-              <PageRow item={item} />
-              <span className="search-a-date" />
-            </Row>
-          ) : (
-            <Row
-              key={item.key}
-              item={item}
-              i={i}
-              view={view}
-              className="search-a-row"
-              after={<BlueskyLink result={item.result} />}
-            >
-              <span className="search-a-verb">{resultLabel(item.result)}</span>
-              <span className="search-a-body">
-                <Context result={item.result} context={context} />
-                <Words result={item.result} />
-                <LinkCard result={item.result} />
-                <Pictures result={item.result} />
-              </span>
-              <span className="search-a-date">{dateOf(item.result)}</span>
-            </Row>
-          ),
-        )}
-      </List>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// B: grouped by kind, the best group first. A group's heading narrows the
-// search to it.
-
-function GroupedView(view) {
-  const { items, filters, setFilters, context } = view;
-  const single = filters.kinds.length === 1 ? filters.kinds[0] : null;
-  const groups = [];
-  const byLabel = new Map();
-  items.forEach((item, i) => {
-    const label = item.page ? 'pages' : item.result.kind;
-    if (!byLabel.has(label)) {
-      const g = { label, rows: [] };
-      byLabel.set(label, g);
-      groups.push(g);
-    }
-    byLabel.get(label).rows.push({ item, i });
-  });
-  const cap = single ? Infinity : 3;
-  return (
-    <>
-      {single && (
-        <div className="search-b-narrowed">
-          <span>Only {single}</span>
-          <button type="button" onClick={() => setFilters({ ...filters, kinds: [] })}>
-            show everything
-          </button>
-        </div>
-      )}
-      <List view={view} className="search-b-list">
-        {groups.map((g) => (
-          <li key={g.label} className="search-b-group">
-            <div className="search-b-head">
-              <span className="search-b-label">{g.label}</span>
-              {!single && g.label !== 'pages' && g.rows.length > cap && (
-                <button type="button" onClick={() => setFilters({ ...filters, kinds: [g.label] })}>
-                  all {g.rows.length}
-                </button>
-              )}
-            </div>
-            <ul>
-              {g.rows.slice(0, cap).map(({ item, i }) =>
-                item.page ? (
-                  <Row key={item.key} item={item} i={i} view={view} className="search-b-row">
-                    <PageRow item={item} />
-                  </Row>
-                ) : (
-                  <Row key={item.key} item={item} i={i} view={view} className="search-b-row">
-                    <span className="search-b-body">
-                      <Context result={item.result} context={context} />
-                      <Words result={item.result} clamp={2} />
-                      <span className="search-b-date">{dateOf(item.result)}</span>
-                    </span>
-                    <Pictures result={item.result} size="square" />
-                  </Row>
-                ),
-              )}
-            </ul>
-          </li>
-        ))}
-      </List>
-      {view.showFilters && (
-        <div className="search-b-sort" role="group" aria-label="Order">
-          <button type="button" aria-pressed={filters.sort === 'best'} onClick={() => setFilters({ ...filters, sort: 'best' })}>
-            best match
-          </button>
-          <button type="button" aria-pressed={filters.sort === 'new'} onClick={() => setFilters({ ...filters, sort: 'new' })}>
-            newest
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// C: one column, a caption line over each result; filters behind a button.
-
-function StackedView(view) {
-  const { items, filters, setFilters, context, showFilters } = view;
-  const [open, setOpen] = useState(false);
-  const n = filters.kinds.length + (filters.replies ? 0 : 1) + (filters.sort === 'new' ? 1 : 0);
-  return (
-    <>
-      {showFilters && (
-        <div className="search-c-bar">
-          <button type="button" className="search-c-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {n ? `Filters (${n})` : 'Filters'}
-          </button>
-          {n > 0 && (
-            <button type="button" className="search-c-reset" onClick={() => setFilters(NO_FILTERS)}>
-              clear
-            </button>
-          )}
-        </div>
-      )}
-      {showFilters && open && (
-        <fieldset className="search-c-panel">
-          <legend className="visually-hidden">Filters</legend>
-          <div className="search-c-kinds">
-            {SEARCH_KINDS.map((k) => (
-              <label key={k}>
-                <input type="checkbox" checked={filters.kinds.includes(k)} onChange={() => setFilters(toggleKind(filters, k))} />
-                {k}
-              </label>
-            ))}
-          </div>
-          <label>
-            <input
-              type="checkbox"
-              checked={filters.replies}
-              onChange={() => setFilters({ ...filters, replies: !filters.replies })}
-            />
-            include replies
-          </label>
-          <span className="search-c-order">
-            <label>
-              <input type="radio" name="search-sort" checked={filters.sort === 'best'} onChange={() => setFilters({ ...filters, sort: 'best' })} />
-              best match
-            </label>
-            <label>
-              <input type="radio" name="search-sort" checked={filters.sort === 'new'} onChange={() => setFilters({ ...filters, sort: 'new' })} />
-              newest
-            </label>
-          </span>
-        </fieldset>
-      )}
-      <List view={view} className="search-c-list">
-        {items.map((item, i) =>
-          item.page ? (
-            <Row key={item.key} item={item} i={i} view={view} className="search-c-row">
-              <PageRow item={item} />
-            </Row>
-          ) : (
-            <Row key={item.key} item={item} i={i} view={view} className="search-c-row" after={<BlueskyLink result={item.result} />}>
-              <span className="search-c-caption">
-                {resultLabel(item.result)} · {dateOf(item.result)}
-              </span>
-              <Context result={item.result} context={context} />
-              <Words result={item.result} />
-              <LinkCard result={item.result} />
-              <Pictures result={item.result} />
-            </Row>
-          ),
-        )}
-      </List>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// D: a strip of kinds to pick one from; pictures lead each row.
-
-function TabbedView(view) {
-  const { items, filters, setFilters, context, showFilters } = view;
-  const current = filters.kinds.length === 1 ? filters.kinds[0] : null;
-  return (
-    <>
-      {showFilters && (
-        <div className="search-d-tabs" role="group" aria-label="Kind">
-          {[null, ...SEARCH_KINDS].map((k) => (
-            <button
-              key={k || 'all'}
-              type="button"
-              aria-pressed={current === k}
-              onClick={() => setFilters({ ...filters, kinds: k ? [k] : [] })}
-            >
-              {k || 'everything'}
-            </button>
-          ))}
-          <select
-            className="search-d-sort"
-            aria-label="Order"
-            value={filters.sort}
-            onChange={(e) => setFilters({ ...filters, sort: e.target.value })}
-          >
-            <option value="best">best match</option>
-            <option value="new">newest</option>
-          </select>
-        </div>
-      )}
-      <List view={view} className="search-d-list">
-        {items.map((item, i) =>
-          item.page ? (
-            <Row key={item.key} item={item} i={i} view={view} className="search-d-row">
-              <span className="search-d-thumb is-empty" aria-hidden="true" />
-              <PageRow item={item} />
-            </Row>
-          ) : (
-            <Row key={item.key} item={item} i={i} view={view} className="search-d-row">
-              <span className={`search-d-thumb${resultPictures(item.result).length ? '' : ' is-empty'}`}>
-                <Pictures result={item.result} size="square" />
-              </span>
-              <span className="search-d-body">
-                <span className="search-d-caption">
-                  {current ? '' : `${resultLabel(item.result)} · `}
-                  {dateOf(item.result)}
-                </span>
-                <Context result={item.result} context={context} />
-                <Words result={item.result} clamp={2} />
-              </span>
-            </Row>
-          ),
-        )}
-      </List>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// E: a list of one-liners and, on a wide screen, the chosen one in full
-// beside it.
-
-function PreviewView(view) {
-  const { items, active, filters, setFilters, context, showFilters } = view;
-  const shown = items[active >= 0 ? active : 0];
-  return (
-    <>
-      {showFilters && (
-        <div className="search-e-filters">
-          <select
-            aria-label="Kind"
-            value={filters.kinds[0] || ''}
-            onChange={(e) => setFilters({ ...filters, kinds: e.target.value ? [e.target.value] : [] })}
-          >
-            <option value="">everything</option>
-            {SEARCH_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
-          <select aria-label="Order" value={filters.sort} onChange={(e) => setFilters({ ...filters, sort: e.target.value })}>
-            <option value="best">best match</option>
-            <option value="new">newest</option>
-          </select>
-          <label>
-            <input type="checkbox" checked={filters.replies} onChange={() => setFilters({ ...filters, replies: !filters.replies })} />
-            replies
-          </label>
-        </div>
-      )}
-      <div className="search-e-split">
-        <List view={view} className="search-e-list">
-          {items.map((item, i) =>
-            item.page ? (
-              <Row key={item.key} item={item} i={i} view={view} className="search-e-row">
-                <span className="search-e-verb">page</span>
-                <span className="search-e-line">{item.page.label}</span>
-              </Row>
-            ) : (
-              <Row key={item.key} item={item} i={i} view={view} className="search-e-row">
-                <span className="search-e-verb">{resultLabel(item.result)}</span>
-                <span className="search-e-line">{item.result.title || item.result.text}</span>
-                <span className="search-e-date">{dateOf(item.result)}</span>
-              </Row>
-            ),
-          )}
-        </List>
-        {shown && (
-          <aside className={`search-e-preview${view.stale ? ' is-stale' : ''}`} aria-label="Preview">
-            {shown.page ? (
-              <PageRow item={shown} />
-            ) : (
-              <>
-                <span className="search-e-caption">
-                  {resultLabel(shown.result)} · {dateOf(shown.result)}
-                </span>
-                <Context result={shown.result} context={context} />
-                <Words result={shown.result} clamp={12} />
-                <LinkCard result={shown.result} />
-                <Pictures result={shown.result} size="large" />
-                <span className="search-e-actions">
-                  <Link to={shown.to} onClick={(e) => view.go(shown.to, e)}>
-                    Open
-                  </Link>
-                  <BlueskyLink result={shown.result} />
-                </span>
-              </>
-            )}
-          </aside>
-        )}
-      </div>
-    </>
+    <span className="search-pictures">
+      {pictures.slice(0, 4).map((p) => (
+        <img key={p.src} src={p.src} alt={p.alt} loading="lazy" decoding="async" />
+      ))}
+    </span>
   );
 }
 

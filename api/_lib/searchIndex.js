@@ -43,6 +43,11 @@ export const RERANK_FLOOR = 0.15;
 // Without the reranker: cosine similarity, where unrelated queries reached
 // about 0.44 and good answers usually start around 0.45.
 export const SIMILARITY_FLOOR = 0.4;
+// What the reranker judges well: prose. A moth, a song or a gallery reaches it
+// as little more than a name, which it scores as a weak answer even when it's
+// the right one (a moth sighting under 0.1 for "moths at the porch light",
+// checked 2026-12-09).
+const PROSE = new Set(['posting', 'blogging', 'page']);
 const DEFAULT_RERANK_CAP = 500;
 
 // ---------------------------------------------------------------------------
@@ -380,10 +385,17 @@ export async function searchSite(q, { kinds = null, replies = true, sort = 'best
   const scores = await rerankScores(value, rows);
   let ranked;
   if (scores) {
-    ranked = rows
-      .map((r, i) => ({ r, score: scores[i] }))
-      .filter((x) => x.score >= RERANK_FLOOR)
-      .sort((a, b) => b.score - a.score);
+    const scored = rows.map((r, i) => ({ r, score: scores[i] }));
+    const strong = scored.filter((x) => x.score >= RERANK_FLOOR).sort((a, b) => b.score - a.score);
+    // Once someone has chosen the kinds, the named things of those kinds
+    // that the embedding finds close follow the reranker's picks, rather
+    // than a filter to moths finding none.
+    const close = kinds
+      ? scored
+          .filter(({ r, score }) => score < RERANK_FLOOR && !PROSE.has(r.kind) && (r.keyword || r.similarity >= SIMILARITY_FLOOR))
+          .sort((a, b) => b.r.similarity - a.r.similarity)
+      : [];
+    ranked = [...strong, ...close];
   } else {
     ranked = rows
       .filter((r) => r.keyword || r.similarity >= SIMILARITY_FLOOR)

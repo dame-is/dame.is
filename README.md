@@ -625,7 +625,10 @@ nothing is generated.
   Bedrock, the one reranker on the gateway that meets the team's
   zero-data-retention setting) then scores them against the query and drops
   the ones that don't answer it. `kinds`, `replies=0` and `sort=new` narrow
-  and order the results. Answers are cached at the edge for an hour per URL.
+  and order the results. The reranker scores a thing that is mostly a name (a
+  moth, a song, a gallery) low even when it's the right answer, so once
+  `kinds` is set, those that are close in meaning follow its picks rather
+  than a filter to moths coming back empty. Answers are cached at the edge for an hour per URL.
   An uncached search costs an embedding call of a few tokens and a reranker
   call of about 0.2 cents. Reranker calls are capped per day
   (`SEARCH_RERANK_DAILY_CAP`, 500 unless set); past the cap, or if the

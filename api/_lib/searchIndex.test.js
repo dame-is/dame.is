@@ -274,6 +274,20 @@ describe('searchSite', () => {
     });
   });
 
+  it('keeps close named things the reranker underrates once the kinds are chosen', async () => {
+    const moth = (rkey, similarity) => row(rkey, { kind: 'mothing', title: rkey, text: 'Latin', similarity });
+    const rows = [moth('a', 0.5), moth('bb', 0.55), moth('ccc', 0.3), row('dddd', { similarity: 0.6 })];
+    const ranking = { ranking: [0.06, 0.05, 0.04, 0.05].map((score, originalIndex) => ({ originalIndex, score })) };
+    db(rows);
+    rerank.mockResolvedValue(ranking);
+    expect((await searchSite('moths')).results).toEqual([]);
+
+    db(rows);
+    rerank.mockResolvedValue(ranking);
+    const { results } = await searchSite('moths', { kinds: ['mothing', 'posting'] });
+    expect(results.map((r) => r.title)).toEqual(['bb', 'a']);
+  });
+
   it('falls back to its own ordering when the reranker fails or the day’s cap is spent', async () => {
     const rows = [row('a', { similarity: 0.42 }), row('bb', { similarity: 0.3, keyword: true }), row('ccc', { similarity: 0.2 })];
     db(rows);

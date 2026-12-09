@@ -1,6 +1,6 @@
 // What the search sheet needs to draw a result from /api/search (see
-// api/_lib/searchIndex.js for the shape): its label, pictures, link card and
-// Bluesky address, and the request for a query with filters.
+// api/_lib/searchIndex.js for the shape): its label, pictures and link card,
+// the posts it answers, and the request for a query with filters.
 
 import { ME_DID } from '../config.js';
 import { photoUrl } from './inaturalist.js';
@@ -55,13 +55,6 @@ export function resultLink(result) {
     return null;
   }
   return { uri: link.uri, host, title: link.title || host, thumb: link.thumb ? thumb(link.thumb) : null };
-}
-
-/** Where a Bluesky post reads on bsky.app, or null for anything else. */
-export function blueskyUrl(result) {
-  const m = String(result.uri || '').match(/^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/);
-  if (!m || m[2] !== POST) return null;
-  return `https://bsky.app/profile/${m[1]}/post/${m[3]}`;
 }
 
 /** The /api/search URL for a query and the sheet's filters. */
