@@ -8,7 +8,8 @@
     { "path": "/api/rebuild", "schedule": "0 */6 * * *" },
     { "path": "/api/mirror-mothing", "schedule": "50 5,11,17,23 * * *" },
     { "path": "/api/mirror-arena", "schedule": "20 6 * * *" },
-    { "path": "/api/graph-lists", "schedule": "25 2,8,14,20 * * *" }
+    { "path": "/api/graph-lists", "schedule": "25 2,8,14,20 * * *" },
+    { "path": "/api/index-search", "schedule": "15 * * * *" }
   ],
   "rewrites": [
     { "source": "/.well-known/site.standard.publication", "destination": "/api/well-known" },
