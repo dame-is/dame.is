@@ -106,8 +106,8 @@
 }
 
 /* The heading ladder: levels told apart by style as well as size, each set on
-   a line of the text with a blank line above it (two for a part, with its
-   rule between them) and its section starting on the next line. The page
+   a line of the text with a blank line above it and its section starting on
+   the next line (for a part, the line after its rule). The page
    title is the h1, so a document's headings start at h2. Sizes are in em of
    the reading size, so the ladder holds its proportions wherever the text is
    set: 27 and 21.6px on screen, 17.25 and 13.8pt over print's 11.5pt. (h4 to
@@ -122,7 +122,7 @@
 .leaflet-heading-2 {
   font-size: 1.5em;
   font-weight: 600;
-  border-top: 1px solid var(--rule-soft);
+  border-bottom: 1px solid var(--rule-soft);
 }
 .leaflet-heading-3 {
   font-size: 1.2em;
@@ -665,9 +665,10 @@ ul.leaflet-list ul.leaflet-list ul.leaflet-list {
 }
 
 /* A heading takes one line of the text however large it is set, with a blank
-   line above it. A part (h2) has two, its rule on the first of them where the
-   drawn rule would fall (grid.css), so with the grid on it is that line's rule
-   drawn darker rather than a second line beside it. */
+   line above it. A part (h2) takes one more below, its rule on that line where
+   the drawn rule would fall (grid.css), so with the grid on it is that line's
+   rule drawn darker rather than a second line beside it, and the section
+   starts on the line after. */
 .leaflet-doc > .leaflet-heading {
   --above: var(--rhythm-l);
   line-height: var(--rhythm-l);
@@ -675,8 +676,8 @@ ul.leaflet-list ul.leaflet-list ul.leaflet-list {
 
 .leaflet-doc > .leaflet-heading-2 {
   --rule-depth: var(--rhythm-baseline, calc(var(--rhythm-l) * 0.71));
-  --above: calc(var(--rhythm-l) + var(--rule-depth));
-  padding-top: calc(var(--rhythm-l) - var(--rule-depth) - 1px);
+  --below: calc(var(--rhythm-l) - var(--rule-depth) - 1px);
+  padding-bottom: var(--rule-depth);
 }
 
 /* A figure, an embed, a chart: a blank line above, and at least 12px below
