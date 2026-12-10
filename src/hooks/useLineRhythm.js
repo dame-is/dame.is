@@ -3,8 +3,9 @@ import { rhythmPads, rhythmPhase } from '../lib/lineRhythm.js';
 
 // A block that hangs from the one above instead of starting on the rhythm.
 const HUNG = '.leaflet-credit';
-// Blocks whose first line sits on the rhythm, not their box: a part's head
-// has its rule and a little space above the line (LeafletDocument.css).
+// Blocks whose first line sits on the rhythm, not their box, if they carry a
+// border or padding above the line. A part's head used to, with its rule over
+// it; the rule is under it now (LeafletDocument.css), so today the two are 0.
 const LINE_INSIDE = '.leaflet-heading';
 
 // One line box of the document's text as the browser draws it, and the
