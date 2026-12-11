@@ -35,9 +35,16 @@ import './Lightbox.css';
  *   - `embedSrc`: a video player URL (YouTube/Vimeo). The entry plays in an
  *     iframe instead of showing `src`, which is then only its poster in the
  *     grid. `width` / `height` give the player's aspect (16:9 without them).
+ *   - `text`: words in place of a picture. The entry needs no `src` and opens
+ *     as a card of text, scrolling when it runs long, so a curated gallery's
+ *     text blocks step along with its pictures.
+ *
+ * The links ("page", "source", "reverse image search") sit in the control bar
+ * on a wide screen. On a phone they move under the caption, where they can
+ * wrap, so the arrows and close button always fit on the bar's one line.
  */
 export default function Lightbox({ open, onClose, images, index = 0 }) {
-  const list = Array.isArray(images) ? images.filter((im) => im?.src) : [];
+  const list = Array.isArray(images) ? images.filter((im) => im?.src || im?.text) : [];
   const count = list.length;
   const [active, setActive] = useState(index);
   const [loadedSrcs, setLoadedSrcs] = useState(() => new Set());
@@ -91,7 +98,8 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
    */
   const dismissOutsideImage = useCallback(
     (e) => {
-      if (e.target.closest?.('.lightbox-frame')) return;
+      // The links under the caption (on a phone) are tapped, not dismissed.
+      if (e.target.closest?.('.lightbox-frame, .lightbox-caption-links')) return;
       onClose?.();
     },
     [onClose],
@@ -165,6 +173,7 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
   // stretched to half density. Both were considered and neither was worth it.
   // If you came here to "fix" the small photo, that's the trade you're making.
   const embed = current.embedSrc || null;
+  const text = !embed && current.text ? String(current.text) : null;
   const ratio =
     current.width > 0 && current.height > 0
       ? current.width / current.height
@@ -173,13 +182,16 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
         : null;
   // A player's width/height is its aspect, not a resolution to stay under, so
   // a video fills the stage rather than capping at the 640px are.na quotes.
-  const frameStyle = ratio
-    ? {
-        width: embed
-          ? `min(100%, calc(var(--lightbox-maxh) * ${ratio.toFixed(5)}))`
-          : `min(${current.width}px, 100%, calc(var(--lightbox-maxh) * ${ratio.toFixed(5)}))`,
-      }
-    : undefined;
+  // A text card takes the reading measure, narrowed to fit a phone.
+  const frameStyle = text
+    ? { width: 'min(100%, var(--measure))' }
+    : ratio
+      ? {
+          width: embed
+            ? `min(100%, calc(var(--lightbox-maxh) * ${ratio.toFixed(5)}))`
+            : `min(${current.width}px, 100%, calc(var(--lightbox-maxh) * ${ratio.toFixed(5)}))`,
+        }
+      : undefined;
   // The sizer holds the frame's box open. When the intrinsic ratio is known it
   // reserves the exact box immediately (before any pixels arrive); otherwise it
   // sizes to the thumb's own aspect once that small, already-cached image
@@ -188,12 +200,37 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
   const sizerStyle = ratio
     ? { width: '100%', aspectRatio: `${current.width} / ${current.height}` }
     : undefined;
-  const noun = embed ? 'Video' : 'Image';
+  const noun = embed ? 'Video' : text ? 'Text' : 'Image';
   const label = alt
     ? `${noun}: ${alt}`
     : count > 1
       ? `${noun} ${active + 1} of ${count}`
       : noun;
+
+  // Where the picture is from and where it can be followed: in the bar on a
+  // wide screen, under the caption on a phone (Lightbox.css).
+  const showRecord = Boolean(current.recordHref && current.recordHref !== pathname);
+  const hasLinks = showRecord || Boolean(current.sourceUrl) || Boolean(current.searchUrl);
+  const linkClass = 'lightbox-controls-link';
+  const links = hasLinks ? (
+    <>
+      {showRecord && (
+        <Link to={current.recordHref} className={linkClass}>
+          {current.recordLabel || 'record'}
+        </Link>
+      )}
+      {current.sourceUrl && (
+        <a href={current.sourceUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>
+          source
+        </a>
+      )}
+      {current.searchUrl && (
+        <a href={current.searchUrl} target="_blank" rel="noreferrer noopener" className={linkClass}>
+          reverse image search
+        </a>
+      )}
+    </>
+  ) : null;
 
   // Control bar — pinned to the viewport bottom at the exact position +
   // height of the bottom chrome nav, on the same raised surface, so the nav
@@ -217,31 +254,7 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
         >
           <div className="lightbox-controls-row">
             <div className="lightbox-controls-cluster lightbox-controls-links">
-              {current.recordHref && current.recordHref !== pathname && (
-                <Link to={current.recordHref} className="lightbox-controls-link">
-                  {current.recordLabel || 'record'}
-                </Link>
-              )}
-              {current.sourceUrl && (
-                <a
-                  href={current.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="lightbox-controls-link"
-                >
-                  source
-                </a>
-              )}
-              {current.searchUrl && (
-                <a
-                  href={current.searchUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="lightbox-controls-link"
-                >
-                  reverse image search
-                </a>
-              )}
+              {links}
             </div>
 
             <div className="lightbox-controls-spacer" aria-hidden="true" />
@@ -318,7 +331,15 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
         }}
       >
         <div className="lightbox-frame" style={frameStyle}>
-          {embed ? (
+          {text ? (
+            // Keyed so stepping from one text to the next starts at its top.
+            <div
+              key={`text-${active}`}
+              className={`lightbox-text${text.length <= 140 ? ' is-short' : ''}`}
+            >
+              {text}
+            </div>
+          ) : embed ? (
             // Keyed so stepping to the next video swaps the player outright
             // (stopping the last one) instead of navigating the old iframe.
             <iframe
@@ -369,6 +390,7 @@ export default function Lightbox({ open, onClose, images, index = 0 }) {
             {current.credit && <span className="lightbox-caption-credit">{current.credit}</span>}
           </figcaption>
         )}
+        {links && <p className="lightbox-caption-links">{links}</p>}
       </figure>
     </Modal>
   );
