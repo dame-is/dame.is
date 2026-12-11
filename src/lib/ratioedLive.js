@@ -15,10 +15,15 @@
 // own. And once the piece is sealed it is the only account of the withdrawals —
 // the measurement can say a like is missing, but only this can say it was there.
 //
-// Witnessed is not measured, and the two are never folded together. A witness
-// row exists because something was watching at that second; a measured event
-// exists because an index still holds the record. Where they disagree, they
-// disagree in public.
+// Witnessed is not measured, and the log keeps saying which is which: a witness
+// row exists because something was watching at that second, a measured event
+// because an index still held the record. The alive window's FIGURES are the
+// one place the two are added together, record by record (see `withWitnessed`).
+// They used to be the index's alone, and the index went stale twice: on take 46
+// it hadn't caught up at the seal, and on take 47 it had stopped indexing four
+// hours before the post went up. Both times the log had watched every record
+// arrive, and both times the record said nobody came. A record that was there
+// while the piece stood counts whichever source saw it.
 
 import { tidToTimestamp } from './atproto.js';
 import { identify } from './ratioedIdentity.js';
@@ -381,10 +386,12 @@ export function unindexedWitness(rows, events, { lifespanMs, selfDid = null, gra
  * and the witnessed one, each record once.
  *
  * For the concluding reply, which is written seconds after the seal and has to
- * be true when it is posted. The index trails the stream, so on its own it
- * misses whatever landed in the last seconds, and all of it when it has stopped.
- * The stream misses whatever came before the panel opened. Between them they
- * have the piece. The record's own figures are still the index's alone.
+ * be true when it is posted, and for a sealed piece whose record has no
+ * measurement yet. The index trails the stream, so on its own it misses
+ * whatever landed in the last seconds, and all of it when it has stopped. The
+ * stream misses whatever came before the panel opened. Between them they have
+ * the piece, which is why the record's own figures are counted the same way
+ * (see `withWitnessed`).
  */
 export function aliveFigures(events, rows, { lifespanMs, selfDid = null } = {}) {
   const bucket = { like: 'likes', repost: 'reposts', quote: 'quotes', reply: 'threadPosts' };
@@ -403,6 +410,82 @@ export function aliveFigures(events, rows, { lifespanMs, selfDid = null } = {}) 
     people.add(x.did || x.h);
   }
   return { ...out, participants: people.size };
+}
+
+/** What `source` says when the log supplied records the index didn't have. */
+export const WITNESS_SOURCE = 'jetstream';
+
+/** A record's `source` with the log named beside the index, once. */
+export function sourceWithWitness(source) {
+  const s = source || 'constellation.microcosm.blue';
+  return s.includes(WITNESS_SOURCE) ? s : `${s} + ${WITNESS_SOURCE}`;
+}
+
+/**
+ * The backlink records and the log's standing records from while the piece was
+ * alive, each record once, in the shape the index answers with
+ * (`{ kind, rkey, did }`), so `measureWindows` and `buildEventLog` count them
+ * as they count the index's.
+ *
+ * Matched on the record's own key, which both sources carry. Left out of the
+ * log's side: withdrawals (no index holds them, and the log already shows them
+ * struck through), rows with no key or no author, and anything at or after the
+ * seal, which is the afterlife and is re-read from the index on every repair.
+ * The artist's own rows are kept and flagged `self` downstream, as the index's
+ * are.
+ *
+ * `added` is the log's records the index lacked, so a caller can say so.
+ */
+export function withWitnessed(records, rows, { lifespanMs } = {}) {
+  const key = (r) => `${r.kind}|${r.did}|${r.rkey}`;
+  const held = new Set((records || []).map(key));
+  const added = [];
+  for (const r of rows || []) {
+    if (!r?.did || !r.rkey || !KINDS.has(r.k) || r.goneMs != null) continue;
+    if (!(offOf(r) < lifespanMs)) continue;
+    const rec = { kind: r.k, rkey: r.rkey, did: r.did };
+    if (held.has(key(rec))) continue;
+    held.add(key(rec));
+    added.push(rec);
+  }
+  return { records: [...(records || []), ...added], added };
+}
+
+/**
+ * Alive-window log rows the record's measured log has no row for: what a repair
+ * adds. The artist's own are included (flagged `self` when written, and counted
+ * in no figure), so the log the page draws is whole.
+ */
+export function unrecordedWitness(rows, events, { lifespanMs } = {}) {
+  // Only rows a log entry can be written for, which is timed off its key.
+  return unindexedWitness(rows, events, { lifespanMs, graceMs: 0 }).filter(
+    (r) => r.rkey && tidMs(r.rkey) != null,
+  );
+}
+
+/**
+ * A sealed piece whose record carries no measurement, as its log saw it: the
+ * alive figures and an event log in the record's own shape.
+ *
+ * For reading only. A seal whose measurement failed, or a studio closed between
+ * the gate and the write, leaves `sealedAt` and the log and nothing else, and
+ * the page used to draw that as zeros: "drew nobody", every window empty, a
+ * roster of one. Until a repair writes the real thing, this is the best account
+ * of the piece there is, and it is the same count the concluding reply used.
+ */
+export function logAsMeasurement(rows, { lifespanMs, selfDid = null } = {}) {
+  const events = (rows || [])
+    .filter((r) => r && KINDS.has(r.k) && r.goneMs == null && typeof r.offMs === 'number')
+    .map((r) => ({
+      k: r.k,
+      h: r.h || '',
+      ...(r.did ? { did: r.did } : {}),
+      offMs: r.offMs,
+      pre: r.offMs < lifespanMs ? 1 : 0,
+      ...(selfDid && r.did === selfDid ? { self: 1 } : {}),
+      ...(r.t ? { t: r.t } : {}),
+    }));
+  return { preSeal: aliveFigures(null, rows, { lifespanMs, selfDid }), events };
 }
 
 /**

@@ -246,6 +246,14 @@ function makeAgent(repo, bump) {
             };
           },
         },
+        // RichText.detectFacets resolves @mentions through this, so a post
+        // with a handle in it (the Ratioed reply) needs it to exist.
+        identity: {
+          async resolveHandle({ handle }) {
+            await sleep(latency);
+            return { data: { did: handle === ME_HANDLE ? ME_DID : `did:plc:harness${handle.length}` } };
+          },
+        },
         repo: {
           async describeRepo({ repo: did }) {
             await sleep(latency);

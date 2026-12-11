@@ -21,7 +21,8 @@
 //
 //   • fills something absent (a name, a DID, a handle on a log row, a follower
 //     count, a reaction time nothing had timed, the stretch of a piece the
-//     witnessed log says nothing was watching),
+//     witnessed log says nothing was watching, a record the log watched land
+//     while the piece was alive that the alive figures don't count),
 //   • or replaces the window that is DEFINED as re-readable: everything after
 //     the seal, which the lexicon says keeps accruing indefinitely.
 //
@@ -35,6 +36,8 @@ import {
   witnessToRecord,
   mergeWitness,
   resolveBreaker,
+  unrecordedWitness,
+  sourceWithWitness,
 } from './ratioedLive.js';
 import { fetchPieceRecords, fmtDuration } from './ratioed.js';
 import { resolveProfiles, resolveHandle, getPosts, tidToTimestamp } from './atproto.js';
@@ -115,6 +118,7 @@ export function pieceGaps(value, nowMs = Date.now()) {
       afterlife: false,
       needsAName: false,
       unwatched: false,
+      aliveShort: 0,
     };
   }
 
@@ -150,6 +154,9 @@ export function pieceGaps(value, nowMs = Date.now()) {
     unwatched:
       (watchedFrom == null || watchedFrom > UNWATCHED_MIN_MS) &&
       withinLookback(postedMs - UNWATCHED_LEAD_MS, nowMs),
+    // Records the log watched land while it was alive that the record has no
+    // row for, and so the alive figures don't count.
+    aliveShort: unrecordedWitness(rows, events, { lifespanMs: sealedMs - postedMs }).length,
   };
 }
 
@@ -246,7 +253,8 @@ export function worthRepairing(value, nowMs = Date.now()) {
       g.replayable ||
       g.unnamedRows ||
       g.audienceMissing ||
-      g.unwatched,
+      g.unwatched ||
+      g.aliveShort,
   );
 }
 
@@ -383,6 +391,54 @@ export function healPiece(value, inputs = {}) {
 
   let events = Array.isArray(v.events) ? v.events : [];
 
+  // What the log watched land while the piece was alive that the record has no
+  // row for. The alive window counts whatever either source saw (see
+  // `withWitnessed`), and a record measured from an index that had stopped or
+  // hadn't caught up — takes 46 and 47 — or measured after somebody deleted a
+  // record — takes 31 and 38 — is short of its own log. A fill: the rows on the
+  // record stay as they are, the log's are added beside them, and each figure
+  // goes up by what was added. It can't go down, which is the contract above.
+  const lifespanMs = sealedMs - postedMs;
+  const unrecorded = Number.isFinite(lifespanMs)
+    ? unrecordedWitness(rows, events, { lifespanMs })
+    : [];
+  // Rows whose key doesn't decode to a time are dropped here, as the index's are.
+  const added = unrecorded.length
+    ? buildEventLog(
+        unrecorded.map((r) => ({ kind: r.k, rkey: r.rkey, did: r.did })),
+        { postedAtMs: postedMs, sealedAtMs: sealedMs, selfDid, profiles, handles: known },
+      )
+    : [];
+  if (added.length) {
+    // What they said, off the log row each one came from: same account, kind
+    // and offset, since both are timed off the same record key.
+    for (const e of added) {
+      const r = unrecorded.find((x) => x.did === e.did && x.k === e.k && x.offMs === e.offMs);
+      if (r?.t) e.t = r.t;
+    }
+    const counted = added.filter((e) => !e.self && e.pre);
+    if (counted.length) {
+      const bucket = { like: 'likes', repost: 'reposts', quote: 'quotes', reply: 'threadPosts' };
+      const pre = { likes: 0, reposts: 0, quotes: 0, threadPosts: 0, participants: 0, ...(v.preSeal || {}) };
+      for (const e of counted) pre[bucket[e.k]] += 1;
+      const already = new Set(events.filter((e) => e.pre && !e.self && e.did).map((e) => e.did));
+      pre.participants += new Set(counted.map((e) => e.did).filter((d) => !already.has(d))).size;
+      next.preSeal = pre;
+    }
+    events = [...events, ...added].sort((a, c) => a.offMs - c.offMs);
+    next.source = sourceWithWitness(v.source);
+    // A piece sealed with no measurement at all is measured by this, as far as
+    // the alive window goes; the afterlife below stamps its own time when the
+    // index can be read.
+    if (!v.measuredAt) next.measuredAt = at;
+    const n = counted.length;
+    changes.push(
+      n
+        ? `counted ${n} record${n === 1 ? '' : 's'} from the log that the alive figures were missing`
+        : 'put the log’s alive rows on the record',
+    );
+  }
+
   // The afterlife, if a fresh read was handed in. Rows recorded as `pre` are
   // kept exactly as they are — see the contract at the top of this file.
   if (windows) {
@@ -455,6 +511,9 @@ export function healPiece(value, inputs = {}) {
     const moved =
       gainedText > 0 ||
       after.length !== before ||
+      // A piece sealed without a measurement has no afterlife on the record
+      // at all, and zero is a reading of it.
+      !v.postSeal ||
       ['likes', 'reposts', 'quotes', 'threadPosts', 'participants'].some(
         (k) => (v.postSeal?.[k] || 0) !== (windows.postSeal[k] || 0),
       );
@@ -553,6 +612,8 @@ export async function repairPiece({ agent, did, collection, rkey, value, onProgr
       ...(v.events || []).map((e) => e.did),
       ...(records || []).map((r) => r.did),
       ...(witnessReplay?.rows || []).map((r) => r.did),
+      // The log's own, when some of its rows are about to become log rows.
+      ...(gaps.aliveShort ? (witnessFromRecord(v.witnessed) || []).map((r) => r.did) : []),
       b.did || breakerDid || null,
     ].filter(Boolean)),
   );

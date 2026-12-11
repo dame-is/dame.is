@@ -534,3 +534,76 @@ describe('the unwatched start', () => {
     });
   });
 });
+
+describe('healPiece: what the log saw while it was alive', () => {
+  const SELF = 'did:plc:me';
+  const at = (off) => tidAt(postedMs + off);
+  // Take 46's shape: the index had stopped at the seal, so the record holds
+  // zeros and an afterlife, and the log watched every reply arrive.
+  const short = (over = {}) =>
+    piece({
+      breaker: { handle: 'lathrys.at', did: 'did:plc:l', reactionMs: 2019, likeSurvives: true },
+      preSeal: { likes: 0, reposts: 0, quotes: 0, threadPosts: 0, participants: 0 },
+      events: [{ k: 'like', did: 'did:plc:late', h: 'late.test', offMs: 1_000_000, pre: 0 }],
+      witnessFromMs: 0,
+      witnessed: [
+        { k: 'reply', offMs: 33_594, rkey: at(33_594), did: 'did:plc:k', h: 'k.test', t: 'hi' },
+        { k: 'reply', offMs: 53_760, rkey: at(53_760), did: 'did:plc:k', h: 'k.test' },
+        { k: 'repost', offMs: 204_025, rkey: at(204_025), did: 'did:plc:s', h: 's.test' },
+        { k: 'reply', offMs: 389_611, rkey: at(389_611), did: SELF, h: 'me.test' },
+        { k: 'like', offMs: 400_000, rkey: at(400_000), did: 'did:plc:x', goneMs: 401_000 },
+        { k: 'like', offMs: 897_981, rkey: at(897_981), did: 'did:plc:l', h: 'lathrys.at' },
+      ],
+      ...over,
+    });
+
+  it('counts the records the alive figures were missing, and puts them in the log', () => {
+    const { value, changes } = healPiece(short(), { selfDid: SELF, at: '2026-12-11T01:00:00.000Z' });
+    expect(value.preSeal).toEqual({ likes: 1, reposts: 1, quotes: 0, threadPosts: 2, participants: 3 });
+    const alive = value.events.filter((e) => e.pre);
+    // The artist's reply is in the log, flagged, and in no figure; the
+    // withdrawn like is in neither, since the log still shows it struck through.
+    expect(alive).toHaveLength(5);
+    expect(alive.find((e) => e.did === SELF).self).toBe(1);
+    expect(alive.some((e) => e.did === 'did:plc:x')).toBe(false);
+    expect(alive.find((e) => e.offMs === 33_594)).toMatchObject({ h: 'k.test', t: 'hi' });
+    expect(value.source).toBe('constellation.microcosm.blue + jetstream');
+    // Measured already: the date is the measurement's, not this repair's.
+    expect(value.measuredAt).toBe(SEALED);
+    expect(changes).toContain('counted 4 records from the log that the alive figures were missing');
+  });
+
+  it('only ever adds: a figure the log can’t account for stays', () => {
+    const { value } = healPiece(
+      short({ preSeal: { likes: 0, reposts: 0, quotes: 3, threadPosts: 9, participants: 7 } }),
+      { selfDid: SELF },
+    );
+    expect(value.preSeal).toEqual({ likes: 1, reposts: 1, quotes: 3, threadPosts: 11, participants: 10 });
+  });
+
+  it('counts a person once, whatever they did and however the record already had them', () => {
+    const had = short({
+      preSeal: { likes: 0, reposts: 0, quotes: 0, threadPosts: 1, participants: 1 },
+      events: [{ k: 'reply', did: 'did:plc:k', offMs: 33_594, pre: 1 }],
+    });
+    const { value } = healPiece(had, { selfDid: SELF });
+    // k was already a participant; s and l are new.
+    expect(value.preSeal).toEqual({ likes: 1, reposts: 1, quotes: 0, threadPosts: 2, participants: 3 });
+  });
+
+  it('measures a piece sealed with no measurement at all', () => {
+    const bare = short({ preSeal: undefined, postSeal: undefined, events: undefined, measuredAt: undefined, source: undefined });
+    const { value } = healPiece(bare, { selfDid: SELF, at: '2026-12-11T01:00:00.000Z', records: [] });
+    expect(value.preSeal.participants).toBe(3);
+    expect(value.measuredAt).toBe('2026-12-11T01:00:00.000Z');
+    expect(value.postSeal).toEqual({ likes: 0, reposts: 0, quotes: 0, threadPosts: 0, participants: 0 });
+  });
+
+  it('is a gap the record can be asked about, and one repair closes it', () => {
+    expect(pieceGaps(short()).aliveShort).toBe(5);
+    expect(worthRepairing(short())).toBe(true);
+    const { value } = healPiece(short(), { selfDid: SELF });
+    expect(pieceGaps(value).aliveShort).toBe(0);
+    expect(healPiece(value, { selfDid: SELF }).changes).toEqual([]);
+  });
+});

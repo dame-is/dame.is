@@ -148,6 +148,30 @@ describe('normalizePiece', () => {
     expect(normalizePiece('abc', { take: 1, events: [] }).events).toBeNull();
   });
 
+  it('reads a sealed piece with no measurement off its log, not as zeros', () => {
+    // Take 47: sealed while the index had stopped, so the record holds the seal
+    // and the log and nothing measured.
+    const sealed = {
+      take: 47,
+      sealedAt: '2026-12-11T00:32:21.646Z',
+      lifespanMs: 655_709,
+      witnessed: [
+        { k: 'reply', offMs: 21_915, rkey: 'a', did: 'did:plc:one', h: 'one.test', t: 'whoa' },
+        { k: 'quote', offMs: 57_227, rkey: 'b', did: 'did:plc:one' },
+        { k: 'like', offMs: 653_384, rkey: 'c', did: 'did:plc:two', h: 'two.test' },
+      ],
+    };
+    const p = normalizePiece('x', sealed);
+    expect(p.preSeal).toEqual({ likes: 1, reposts: 0, quotes: 1, threadPosts: 1, participants: 2 });
+    expect(p.events.map((e) => e.off)).toEqual([21.915, 57.227, 653.384]);
+    expect(p.events.every((e) => e.pre === 1)).toBe(true);
+    // Still unmeasured, which is how the page knows to say so.
+    expect(p.measuredAt).toBe('');
+    // A measured piece and a live one are read exactly as before.
+    expect(normalizePiece('x', { ...sealed, preSeal: { likes: 0 } }).preSeal.threadPosts).toBe(0);
+    expect(normalizePiece('x', { ...sealed, sealedAt: undefined }).preSeal.participants).toBe(0);
+  });
+
   it('preserves a full record', () => {
     const src = SEED_PIECES[3];
     const p = normalizePiece(src.rkey, src);

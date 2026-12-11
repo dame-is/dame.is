@@ -15,7 +15,7 @@ import PEOPLE from '../data/ratioedPeople.json';
 import { getBacklinkSources, getBacklinks, backlinkRows, flattenSources } from './constellation.js';
 import { ME_DID, COLLECTIONS, RATIOED_PATH } from '../config.js';
 import { listRecords, resolvePds, rkeyFromAtUri } from './atproto.js';
-import { witnessFromRecord } from './ratioedLive.js';
+import { witnessFromRecord, logAsMeasurement } from './ratioedLive.js';
 import { identify, UNRESOLVED } from './ratioedIdentity.js';
 import { brokenTakes, takesPresent } from './ratioedParticipant.js';
 import { composeEventLog, livingKindsIndex } from './ratioedLog.js';
@@ -493,6 +493,16 @@ export function longestPiece(pieces) {
  */
 export function normalizePiece(rkey, value) {
   if (!value) return null;
+  // Sealed, with nothing measured on the record: the measurement failed, or the
+  // studio was closed between the gate and the write. Its log is then the best
+  // account of the piece there is, and the zeros it used to be drawn with were
+  // a claim nobody had made. `measuredAt` stays empty, which is how the page
+  // knows to say so.
+  const witnessed = witnessFromRecord(value.witnessed);
+  const fromLog =
+    value.sealedAt && !value.preSeal && witnessed?.length
+      ? logAsMeasurement(witnessed, { lifespanMs: value.lifespanMs ?? 0, selfDid: ME_DID })
+      : null;
   return {
     rkey,
     take: value.take ?? 0,
@@ -502,7 +512,7 @@ export function normalizePiece(rkey, value) {
     lifespanMs: value.lifespanMs ?? 0,
     announceLagMs: value.announceLagMs ?? null,
     breaker: value.breaker || { handle: 'unknown', likeSurvives: false },
-    preSeal: { ...EMPTY, ...(value.preSeal || {}) },
+    preSeal: { ...EMPTY, ...(value.preSeal || fromLog?.preSeal || {}) },
     postSeal: { ...EMPTY, ...(value.postSeal || {}) },
     // Authored opening paragraph, when dame has written one. Empty means the
     // page generates its own from the figures, which is always true but never
@@ -515,11 +525,11 @@ export function normalizePiece(rkey, value) {
     // section reads it before claiming a figure is current.
     audienceAt: value.audienceAt || '',
     source: value.source || '',
-    events: eventsFromRecord(value.events),
+    events: eventsFromRecord(value.events) || eventsFromRecord(fromLog?.events),
     // What was watched happening, as opposed to what was measured afterwards.
     // Kept in milliseconds, unlike `events`, because the live panels it feeds
     // are working in the same units the stream reports.
-    witnessed: witnessFromRecord(value.witnessed),
+    witnessed,
     witnessFromMs: typeof value.witnessFromMs === 'number' ? value.witnessFromMs : null,
   };
 }
