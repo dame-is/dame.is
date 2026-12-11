@@ -181,6 +181,12 @@ has a page of its own at `/curating/{gallery}/{block}`, where `{block}` is the
 are.na block id, so one picture can be sent without the whole gallery. The
 **page** link in the gallery's lightbox goes there.
 
+Every tile opens the lightbox, text blocks included: a text block opens as a
+card of its words, which scrolls when it runs long, and the arrows step through
+pictures and text alike. The lightbox's links (**page**, **source**, **reverse
+image search**) sit in its bottom bar on a wide screen and under the caption on
+a phone, so the arrows and close button fit the bar on a narrow screen.
+
 The page reads the gallery the same way the gallery page does
 ([`useCuratingGallery`](src/hooks/useCuratingGallery.js)) and finds the block
 in it, so a block that has left the channel has no page. The address names the

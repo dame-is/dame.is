@@ -15,6 +15,7 @@ import {
   BLOCK_ORDERS,
   galleryFacts,
   blockName,
+  blockCopy,
   blockCredit,
   blockPath,
   reverseImageSearchUrl,
@@ -102,8 +103,6 @@ export default function CuratingChannel() {
   }
 
   const { truncated, recordCid } = items;
-  // Only image/link/embed blocks are lightbox-navigable; text tiles are not.
-  const visualBlocks = blocks.filter((b) => b.type !== 'text');
 
   return (
     <PageShell
@@ -133,20 +132,27 @@ export default function CuratingChannel() {
       ) : (
         <>
           <ul className="curating-block-grid reveal-stagger">
-            {blocks.map((b) => {
+            {blocks.map((b, i) => {
+              // A text tile opens in the lightbox too, as a card of its words,
+              // since a long one is cut off on the tile. Its name starts with
+              // the words it shows, as a captioned tile's does.
               if (b.type === 'text') {
                 return (
                   <li key={b.id} className="curating-block">
-                    <div className="curating-text-card">
+                    <button
+                      type="button"
+                      className="curating-block-button curating-text-card"
+                      onClick={() => setLightbox(i)}
+                      aria-label={`${blockCopy(b, gallery).title}, read in full`}
+                    >
                       <span>{b.text}</span>
-                    </div>
+                    </button>
                   </li>
                 );
               }
-              // Image / link / embed tile — opens the lightbox at its position
-              // among the visual (non-text) blocks. A link or embed tile is
-              // captioned with the page title, falling back to its domain.
-              const vIndex = visualBlocks.indexOf(b);
+              // Image / link / embed tile — opens the lightbox at its place in
+              // the gallery. A link or embed tile is captioned with the page
+              // title, falling back to its domain.
               const caption = b.type === 'link' || b.type === 'embed' ? blockName(b) || null : null;
               const playable = Boolean(playerSrc(b));
               const noun = playable ? 'video' : 'image';
@@ -157,7 +163,7 @@ export default function CuratingChannel() {
                 ? `${caption}, view ${noun}`
                 : b.alt
                   ? `View ${noun}: ${b.alt}`
-                  : `View ${noun} ${vIndex + 1}`;
+                  : `View ${noun} ${i + 1}`;
               const img = (
                 <img
                   src={b.thumb.src}
@@ -172,7 +178,7 @@ export default function CuratingChannel() {
                   <button
                     type="button"
                     className="curating-block-button"
-                    onClick={() => setLightbox(vIndex)}
+                    onClick={() => setLightbox(i)}
                     aria-label={label}
                   >
                     {playable ? (
@@ -200,7 +206,16 @@ export default function CuratingChannel() {
             open={lightbox >= 0}
             index={Math.max(0, lightbox)}
             onClose={() => setLightbox(-1)}
-            images={visualBlocks.map((b) => {
+            images={blocks.map((b) => {
+              if (b.type === 'text') {
+                return {
+                  text: b.text,
+                  alt: blockCopy(b, gallery).title,
+                  credit: blockCredit(b),
+                  recordHref: blockPath(slug, b.id),
+                  recordLabel: 'page',
+                };
+              }
               const embedSrc = playerSrc(b);
               // A player sizes to its own aspect, not the preview image's
               // (YouTube's is a letterboxed 4:3 frame around a 16:9 video).
