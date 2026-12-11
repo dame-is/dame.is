@@ -379,7 +379,12 @@ async function writeRatioedSeed(records) {
   const path = resolve(ROOT, 'src/data/ratioedPieces.json');
   const rows = (records || [])
     .map((r) => ({ rkey: String(r?.uri || '').split('/').pop(), record: r?.value }))
-    .filter((r) => r.rkey && r.record?.take && r.record?.sealedAt)
+    // Measured pieces only. The pages paint from this before anything else
+    // answers and read its figures as they stand, so a piece sealed without a
+    // measurement (take 47, sealed while the index had stopped) would render
+    // with no figures at all and crash the page. The snapshot and the PDS
+    // normalise it a moment later; until then it is simply not in the seed.
+    .filter((r) => r.rkey && r.record?.take && r.record?.sealedAt && r.record?.preSeal)
     // Everything except the log, which is what makes this a seed rather than a
     // second copy of the snapshot.
     .map(({ rkey, record }) => {

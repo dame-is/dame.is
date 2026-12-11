@@ -264,8 +264,9 @@ export default function RatioedPiece() {
 
   useEffect(() => {
     // Nothing to add to a piece that is still accruing its first anything, and
-    // the delta is defined against a measurement that hasn't been taken.
-    if (!piece?.subject || running) return undefined;
+    // the delta is defined against a measurement that hasn't been taken — which
+    // is also true of a sealed piece whose measurement never landed.
+    if (!piece?.subject || running || !piece.measuredAt) return undefined;
     let alive = true;
     fetchLiveDeltas([piece]).then((d) => {
       if (alive) setDeltaFor({ rkey: piece.rkey, delta: d?.[piece.rkey] || null });
@@ -673,13 +674,21 @@ export default function RatioedPiece() {
           <h2>Either side of the seal</h2>
           <div className="ratioed-piece-split">
             <Window label="alive" figures={piece.preSeal} />
-            <Window
-              label="afterlife"
-              figures={piece.postSeal}
-              delta={delta}
-              atSeal={measuredAtTheSeal(piece)}
-            />
+            {piece.measuredAt && (
+              <Window
+                label="afterlife"
+                figures={piece.postSeal}
+                delta={delta}
+                atSeal={measuredAtTheSeal(piece)}
+              />
+            )}
           </div>
+          {!piece.measuredAt && (
+            <p className="ratioed-piece-note">
+              Not measured yet. These are counted from what the studio watched while it was up;
+              the afterlife is read when it is measured.
+            </p>
+          )}
           {delta && (
             <p className="ratioed-piece-note">
               {/* Two clauses that used to be written independently and could
@@ -828,8 +837,8 @@ export default function RatioedPiece() {
             )}
             <dt>measured</dt>
             <dd>
-              {piece.measuredAt.slice(0, 10)}
-              {piece.source ? ` · ${piece.source}` : ''}
+              {piece.measuredAt ? piece.measuredAt.slice(0, 10) : 'not yet'}
+              {piece.measuredAt && piece.source ? ` · ${piece.source}` : ''}
             </dd>
             <dt>the piece</dt>
             <dd>

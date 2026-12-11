@@ -57,10 +57,14 @@ export default function RatioedFaces({ piece, events, profiles = {}, parent }) {
       broke.off = likeAt;
       broke.timed = timed;
       broke.named = breaker.likeSurvives === false;
+      broke.likeGone = broke.named;
     } else if (!broke && breaker.handle && breaker.handle !== 'unknown') {
-      // Not in the log at all — the deleted like was everything they left.
-      // Added from whatever named them: the reply that concluded the piece, the
-      // log the studio kept, or the artist by hand.
+      // Not in the log at all — usually because the deleted like was everything
+      // they left, but also when the log is missing it for some other reason
+      // (an index that hadn't caught up), which is why the "like deleted" note
+      // asks the record rather than assuming. Added from whatever named them:
+      // the reply that concluded the piece, the log the studio kept, or the
+      // artist by hand.
       folded.push({
         key: breaker.did || `handle:${breaker.handle}`,
         did: breaker.did || null,
@@ -72,6 +76,7 @@ export default function RatioedFaces({ piece, events, profiles = {}, parent }) {
         kinds: {},
         broke: true,
         named: true,
+        likeGone: breaker.likeSurvives === false,
         timed,
       });
     }
@@ -176,7 +181,7 @@ function Face({ person, profile, lifeSec, parent }) {
           {body}
         </Link>
       )}
-      {person.named && <span className="ratioed-face-note">like deleted</span>}
+      {person.likeGone && <span className="ratioed-face-note">like deleted</span>}
     </li>
   );
 }

@@ -81,7 +81,10 @@ import {
   tallyWitness,
   resolveBreaker,
   unindexedWitness,
-  aliveFigures,
+  withWitnessed,
+  sourceWithWitness,
+  WITNESS_SOURCE,
+  INDEX_GRACE_MS,
   watchCheckpoint,
   readWatchCheckpoint,
 } from '../lib/ratioedLive.js';
@@ -163,6 +166,11 @@ const CATCHING_UP_MS = 5000;
 // How long a seal holds a catching-up stream open to read as far as the seal,
 // before measuring with whatever it has.
 const CATCH_UP_WAIT_MS = 90_000;
+
+// A log that began within this of the post saw the whole piece: the second the
+// socket takes to open, which the piece's page also ignores before it says
+// "watching began N in".
+const LOG_WHOLE_MS = 1000;
 
 // Where this browser's watch of the live piece had got to, and the rows it had
 // seen by then (see watchCheckpoint). One key: one piece is live at a time.
@@ -1124,11 +1132,18 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
   }
 
   /**
-   * Close replies, then measure.
+   * Close replies, measure, and post the concluding reply: one press.
    *
    * The gate goes first and alone: it is the artwork, and every millisecond
    * between the like and this write is in the recorded reaction time. Measuring
-   * is a read and can wait the extra second.
+   * is a read and can wait the extra second. The reply goes last, after the
+   * gate's write has come back and the record is written, so it can't land
+   * before the seal it announces; no fixed delay is needed for that.
+   *
+   * The reply posts itself unless it shouldn't go out unread: nobody to blame
+   * yet, a part too long to post, or counts that lean on the log for a stretch
+   * it wasn't watching while Constellation is behind. Then it waits in the panel
+   * below with the reason, as every reply used to.
    */
   async function seal() {
     if (!live) return;
@@ -1189,7 +1204,23 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
           },
         })
         .catch(() => {}); // the measurement below is the one that must land
-      await measureAndFinish(live, sealedAt, { atSeal: true });
+      const measured = await measureAndFinish(live, sealedAt);
+      if (!measured) return;
+      const tooLong = announcementParts(measured.announce.text).some(
+        (part) => graphemes(shortenPost(part).text) > POST_MAX,
+      );
+      const hold = !measured.named
+        ? 'nobody to name as the breaker yet'
+        : tooLong
+          ? `a part of it is over ${POST_MAX} characters`
+          : !measured.countsWhole
+            ? 'the log didn’t watch the whole piece and Constellation is behind, so the counts may be short'
+            : null;
+      if (hold) {
+        setNote(`${measured.note} The reply is drafted below and not posted: ${hold}.`);
+        return;
+      }
+      await postAnnouncement(measured.announce, { after: measured.note });
     } catch (err) {
       setError(err?.message || String(err));
     } finally {
@@ -1201,25 +1232,25 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
    * Read the piece's backlinks and fill in everything the record was missing.
    *
    * Separate from `seal` and re-runnable, because the backlink index lags: a
-   * like cast eight seconds ago may not be indexed yet, and the reaction time
-   * depends on its record key. Pressing this again a minute later is how a
-   * measurement that came back empty gets taken properly.
+   * like cast eight seconds ago may not be indexed yet. The log the studio kept
+   * covers that, since the alive window counts whatever either of them saw, so
+   * pressing this again is for the afterlife and for a piece nothing watched.
+   *
+   * Returns the concluding reply as drafted, and whether its counts can be
+   * trusted without a person reading them first (see `seal`).
    */
-  async function measureAndFinish(piece, sealedAtIso, { atSeal = false } = {}) {
+  async function measureAndFinish(piece, sealedAtIso) {
     const sealedAt = sealedAtIso || piece.sealedAt;
-    if (!sealedAt) return;
+    if (!sealedAt) return null;
     const subject = subjectOf(piece);
-    const records = await fetchPieceRecords(subject);
     const sealedMs = Date.parse(sealedAt);
     const postedMs = Date.parse(piece.postedAt);
-    const windows = measureWindows(records, sealedMs, did);
-    // Profiles rather than handles alone: the same call carries how many
-    // followers each participant had, which is the one figure on the record
-    // that would be a different number tomorrow. Reading it now is what makes
-    // the reach score a measurement instead of a guess about the past.
-    const measuredProfiles = await resolveProfiles(records.map((r) => r.did));
-    const handles = Object.fromEntries(
-      Object.entries(measuredProfiles).map(([k, p]) => [k, p.handle]).filter(([, h]) => h),
+    const lifespanMs = sealedMs - postedMs;
+    // Read now, used after the log is in hand: an index that doesn't answer is
+    // only fatal when the log can't stand in for it.
+    const indexRead = fetchPieceRecords(subject).then(
+      (r) => ({ records: r, error: null }),
+      (error) => ({ records: [], error }),
     );
 
     // A seal that caught the stream mid-replay: let it read up to the seal
@@ -1266,6 +1297,25 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       ours && witnessFrom != null ? Math.round(witnessFrom) : null,
     ].filter((v) => v != null);
     const witnessFromMs = fromCandidates.length ? Math.min(...fromCandidates) : null;
+    // Whether the log can speak for the whole piece: watching began within the
+    // second the socket takes to open, and no reconnect lost a stretch of it.
+    const gapMs = ours ? streamRef.current?.gapMs || 0 : 0;
+    const logIsWhole = witnessFromMs != null && witnessFromMs <= LOG_WHOLE_MS && !(gapMs > 0);
+
+    // The index's records, and the log's standing ones it lacks: the alive
+    // window counts whatever either of them saw. See `withWitnessed`.
+    const { records: indexed, error: indexError } = await indexRead;
+    if (indexError && !logIsWhole) throw indexError;
+    const { records, added: fromLog } = withWitnessed(indexed, witnessRows, { lifespanMs });
+    const windows = measureWindows(records, sealedMs, did);
+    // Profiles rather than handles alone: the same call carries how many
+    // followers each participant had, which is the one figure on the record
+    // that would be a different number tomorrow. Reading it now is what makes
+    // the reach score a measurement instead of a guess about the past.
+    const measuredProfiles = await resolveProfiles(records.map((r) => r.did));
+    const handles = Object.fromEntries(
+      Object.entries(measuredProfiles).map(([k, p]) => [k, p.handle]).filter(([, h]) => h),
+    );
 
     // Every name this pass has any claim on, weakest first.
     //
@@ -1294,34 +1344,20 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       handles: knownHandles,
     });
 
-    // Whether the index has the piece at all. `fetchPieceRecords` throws when
-    // Constellation is down, but on take 46 it was up and had stopped indexing,
-    // so it answered with an empty list and the seal wrote that down as a piece
-    // nobody touched. The witnessed log is the check: anything it saw land more
-    // than a minute before the seal that the index lacks means the index is not
-    // a reading of this piece yet. At the seal the figures are left off and the
-    // piece stays unmeasured, so the series list offers to measure it later.
-    // Asked for by hand, the artist decides, since a reply deleted since the
-    // seal looks the same from here.
-    const lifespanMs = sealedMs - postedMs;
-    const unindexed = unindexedWitness(witnessRows, events, { lifespanMs, selfDid: did });
-    let measuring = true;
-    if (unindexed.length) {
-      const n = unindexed.length;
-      const missing = `${n} record${n === 1 ? '' : 's'} the stream saw while it was up`;
-      if (atSeal) {
-        measuring = false;
-      } else if (
-        !window.confirm(
-          `The backlink index is still missing ${missing}, the earliest ` +
-            `${fmtDuration(unindexed[0].offMs)} in.\n\nIt may still be catching up, or they ` +
-            'may have been deleted since the seal. Write its reading of the alive window anyway?',
-        )
-      ) {
-        setNote(`Not measured. The index is still missing ${missing}.`);
-        return;
-      }
-    }
+    // Whether the index had caught up with the log. On take 46 Constellation
+    // hadn't, and on take 47 it had stopped indexing hours before the post, and
+    // both times it answered with an empty list. The log's records are counted
+    // either way; this says whether the reply's counts lean on the log for a
+    // stretch it wasn't watching (see `seal`), and goes in the note.
+    // A record from the last minute is the index trailing, as it always does
+    // by a few seconds, rather than stopping.
+    const fromLogKeys = new Set(fromLog.map((r) => r.rkey));
+    const indexBehind =
+      Boolean(indexError) ||
+      witnessRows.some(
+        (r) => fromLogKeys.has(r.rkey) && r.did !== did && r.offMs < lifespanMs - INDEX_GRACE_MS,
+      );
+    const countsWhole = logIsWhole || !indexBehind;
 
     // Who to name, and when they did it. See resolveBreaker: the index first,
     // the standing witnessed like when the index is only lagging, and the
@@ -1379,28 +1415,24 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       sealedAt,
       lifespanMs,
       breaker,
-      ...(measuring
-        ? {
-            preSeal: windows.preSeal,
-            postSeal: windows.postSeal,
-            ...(events.length ? { events } : {}),
-          }
-        : {}),
-      // Measured and witnessed side by side, never merged. The index can only
-      // report what still exists; the log can only report what something was
-      // watching for. The piece's page shows both and says which is which.
+      preSeal: windows.preSeal,
+      postSeal: windows.postSeal,
+      ...(events.length ? { events } : {}),
+      // The log stays on the record as it was watched, withdrawals and all,
+      // beside the events it supplied: it is the only account of a record cast
+      // and taken back, and the page marks those rows as what they are.
       ...(witnessed.length ? { witnessed } : {}),
       ...(witnessFromMs != null ? { witnessFromMs } : {}),
-      ...(measuring
-        ? {
-            measuredAt,
-            // Measured in the same pass, so the audiences are as current as the
-            // counts are. Stamped anyway — a backfilled piece carries a date
-            // years off its own, and only this field says which kind a piece is.
-            ...(hasAudience ? { audienceAt: measuredAt } : {}),
-            source: 'constellation.microcosm.blue',
-          }
-        : {}),
+      measuredAt,
+      // Measured in the same pass, so the audiences are as current as the
+      // counts are. Stamped anyway — a backfilled piece carries a date years
+      // off its own, and only this field says which kind a piece is.
+      ...(hasAudience ? { audienceAt: measuredAt } : {}),
+      source: indexError
+        ? WITNESS_SOURCE
+        : fromLog.length
+          ? sourceWithWitness('constellation.microcosm.blue')
+          : 'constellation.microcosm.blue',
     };
     await agent.com.atproto.repo.putRecord({ repo: did, collection: NSID, rkey: piece.rkey, record: value });
 
@@ -1412,21 +1444,19 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
     const post = pds
       ? await getRecord(pds, { repo: did, collection: POST, rkey: piece.rkey }).catch(() => null)
       : null;
-    setAnnounce({
+    const drafted = {
       piece: shaped,
       ref: post?.cid ? { uri: subject, cid: post.cid } : null,
+      // The reply's counts are the record's: everything either source saw
+      // before the seal.
       text: announcementDraft({
         handle,
-        // The reply's counts are everything either source saw before the seal,
-        // not the index's alone. See aliveFigures.
-        piece: {
-          ...shaped,
-          preSeal: aliveFigures(events, witnessRows, { lifespanMs, selfDid: did }),
-        },
+        piece: shaped,
         others: finished(pieces),
         announcement: announceTpl,
       }),
-    });
+    };
+    setAnnounce(drafted);
     // How far it got before the gate closed, said here because this is the one
     // moment the figure is worth acting on: an amplifier who has just carried
     // the piece to a real audience is the difference between a take nobody saw
@@ -1437,30 +1467,27 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
           reach.alive.top ? ` — mostly @${reach.alive.top.handle}.` : '.'
         }`
       : '';
-    if (!measuring) {
-      const n = unindexed.length;
-      setNote(
-        `Sealed, not measured. The backlink index is missing ${n} record${n === 1 ? '' : 's'} ` +
-          'the stream saw while the piece was up, so it has stopped or fallen behind. The reply ' +
-          'below counts what the stream saw. Measure the piece again once the index catches up.',
-      );
-      await refresh();
-      return;
-    }
-    setNote(
+    // What the index couldn't supply, said once. Not a fault in the record any
+    // more, since the log's records are counted, but worth knowing: an index
+    // that has stopped will also miss the afterlife until it recovers.
+    const behindNote = indexError
+      ? ' Constellation didn’t answer, so the figures are the log’s alone.'
+      : indexBehind
+        ? ` Constellation was missing ${fromLog.length} record${fromLog.length === 1 ? '' : 's'} the log saw; they’re counted from the log.`
+        : '';
+    const note =
       (!breaking
         ? 'Measured, but neither the index nor the log has a like — measure again in a minute.'
         : breaking.recovered
           ? `Measured. @${handle} liked it and deleted the like; the reaction time — ${fmtSeconds(
               sealedMs - breaking.at,
             )} — is off the log the stream kept, and the record says so.`
-          : `Measured. Reaction ${fmtSeconds(sealedMs - breaking.at)}${
-              windows.breakingLike
-                ? '.'
-                : ', from the like the stream witnessed — measure again once the index catches up.'
-            }`) + reachNote,
-    );
+          : `Measured. Reaction ${fmtSeconds(sealedMs - breaking.at)}.`) +
+      behindNote +
+      reachNote;
+    setNote(note);
     await refresh();
+    return { announce: drafted, note, countsWhole, named: handle !== 'unknown' };
   }
 
   /** Measure a sealed piece. Defaults to the one the announcement panel is
@@ -1664,20 +1691,26 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
   }
 
 
-  /** Post the concluding reply, in the thread it concludes. */
-  async function postAnnouncement() {
-    if (!announce?.text.trim() || !announce.piece) return;
+  /**
+   * Post the concluding reply, in the thread it concludes.
+   *
+   * Takes the draft rather than reading the panel's state, because the seal
+   * posts it in the same press that drafted it and that state hasn't rendered
+   * yet. `after` is the seal's measurement note, kept beside "finished".
+   */
+  async function postAnnouncement(reply, { after = '' } = {}) {
+    if (!reply?.text.trim() || !reply.piece) return;
     setBusy('announce');
     setError(null);
     try {
-      let ref = announce.ref;
+      let ref = reply.ref;
       if (!ref) {
         // The seal-time lookup didn't land. One retry, since without a strong
         // ref there is no reply.
         const pds = await resolvePds(did);
-        const post = await getRecord(pds, { repo: did, collection: POST, rkey: announce.piece.rkey });
+        const post = await getRecord(pds, { repo: did, collection: POST, rkey: reply.piece.rkey });
         if (!post?.cid) throw new Error('could not read the piece post’s CID to reply to it');
-        ref = { uri: subjectUri(announce.piece.rkey), cid: post.cid };
+        ref = { uri: subjectUri(reply.piece.rkey), cid: post.cid };
       }
 
       // One reply, or a thread of them. What a piece has to say about itself
@@ -1690,7 +1723,7 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       // site reads the breaker back out of, and it is the one the record is
       // stamped from. A later part that fails leaves a posted announcement and
       // a reported error rather than an unposted piece.
-      const parts = announcementParts(announce.text);
+      const parts = announcementParts(reply.text);
       let posted = null;
       let parent = ref;
       for (const part of parts) {
@@ -1741,15 +1774,15 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       // Read off the reply's own key, like every other time in the project.
       const replyRkey = rkeyFromAtUri(posted?.data?.uri);
       const announcedMs = Date.parse(tidToTimestamp(replyRkey) || '');
-      const sealedMs = Date.parse(announce.piece.sealedAt || '');
+      const sealedMs = Date.parse(reply.piece.sealedAt || '');
       if (Number.isFinite(announcedMs) && Number.isFinite(sealedMs)) {
-        const held = await readPiece(announce.piece.rkey).catch(() => null);
+        const held = await readPiece(reply.piece.rkey).catch(() => null);
         if (held) {
           await agent.com.atproto.repo
             .putRecord({
               repo: did,
               collection: NSID,
-              rkey: announce.piece.rkey,
+              rkey: reply.piece.rkey,
               record: { ...held, $type: NSID, announceLagMs: Math.max(0, announcedMs - sealedMs) },
             })
             .catch(() => {}); // the reply is posted; this is a footnote to it
@@ -1759,9 +1792,9 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
       setAnnounce(null);
       setSealed(null);
       setNote(
-        `Take ${announce.piece.take} is finished.${
+        `Take ${reply.piece.take} is finished.${
           parts.length > 1 ? ` The reply went out as ${parts.length} posts.` : ''
-        }`,
+        }${after ? ` ${after}` : ''}`,
       );
       await refresh();
     } catch (err) {
@@ -1987,7 +2020,7 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
                         still missing.
                       </>
                     ) : justSealed ? (
-                      <>Sealed. Reading its records&hellip;</>
+                      busy === 'seal' ? <>Sealed. Reading its records&hellip;</> : <>Sealed.</>
                     ) : (
                       <>
                         Somebody liked it and <strong>un-liked it</strong>. Nothing is standing
@@ -2009,9 +2042,8 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
 
                 {justSealed && (
                   <p className="rs-note">
-                    Replies are closed. The figures below come from the backlink index, which lags —
-                    but the stream already witnessed the like, so the reaction time is in hand either
-                    way.
+                    Replies are closed. The figures below are what the stream watched; the record
+                    counts those and anything the backlink index adds.
                   </p>
                 )}
               </div>
@@ -2430,7 +2462,7 @@ export default function RatioedStudio({ agent, did, onFocus = null }) {
             })}
           </p>
           <div className="rs-actions">
-            <Button variant="primary" onClick={postAnnouncement} disabled={!!busy}>
+            <Button variant="primary" onClick={() => postAnnouncement(announce)} disabled={!!busy}>
               <Send size={14} aria-hidden="true" />
               {busy === 'announce' ? 'Replying…' : 'Post the reply'}
             </Button>

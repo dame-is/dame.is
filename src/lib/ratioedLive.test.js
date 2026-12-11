@@ -18,6 +18,10 @@ import {
   readWatchCheckpoint,
   unindexedWitness,
   aliveFigures,
+  withWitnessed,
+  unrecordedWitness,
+  logAsMeasurement,
+  sourceWithWitness,
   WITNESS_MAX,
   WITNESS_TEXT_MAX,
 } from './ratioedLive.js';
@@ -431,5 +435,77 @@ describe('unindexedWitness / aliveFigures', () => {
     ];
     const fig = aliveFigures(events, rows, { lifespanMs, selfDid: SELF });
     expect(fig).toMatchObject({ quotes: 1, threadPosts: 3, reposts: 1, likes: 1 });
+  });
+});
+
+describe('counting the log beside the index', () => {
+  // Take 47's shape: Constellation had stopped indexing, the log watched it all.
+  const SELF = 'did:plc:artist';
+  const P = Date.parse('2026-12-11T00:21:25.937Z');
+  const lifespanMs = 655_709;
+  const ALPHABET = '234567abcdefghijklmnopqrstuvwxyz';
+  const tidAt = (ms) => {
+    let n = (BigInt(ms) * 1000n << 10n) | 7n;
+    let out = '';
+    for (let i = 0; i < 13; i += 1) {
+      out = ALPHABET[Number(n & 31n)] + out;
+      n >>= 5n;
+    }
+    return out;
+  };
+  const row = (k, did, offMs, over = {}) => ({ k, did, offMs, rkey: tidAt(P + offMs), ...over });
+  const rows = [
+    row('reply', 'did:plc:a', 21_915, { t: 'whoa', h: 'a.test' }),
+    row('quote', 'did:plc:a', 57_227),
+    row('reply', 'did:plc:b', 151_344),
+    row('reply', SELF, 200_000),
+    row('like', 'did:plc:c', 300_000, { goneMs: 301_000 }),
+    row('like', 'did:plc:d', 653_384),
+    row('reply', 'did:plc:e', 700_000), // after the seal
+    { k: 'reply', did: 'did:plc:f', offMs: 400_000 }, // no key
+  ];
+  const asRecord = (r) => ({ kind: r.k, rkey: r.rkey, did: r.did });
+
+  it('adds what the log saw while it was alive and the index lacks, each record once', () => {
+    const indexed = [asRecord(rows[0])];
+    const { records, added } = withWitnessed(indexed, rows, { lifespanMs });
+    // Not the reply already indexed, the withdrawn like, the afterlife or the
+    // row with no key. The artist's own is kept, for the index flags it too.
+    expect(added.map((r) => r.did)).toEqual(['did:plc:a', 'did:plc:b', SELF, 'did:plc:d']);
+    expect(records).toHaveLength(5);
+  });
+
+  it('adds nothing to an index that already has the piece', () => {
+    const indexed = rows.slice(0, 4).concat(rows[5]).map(asRecord);
+    expect(withWitnessed(indexed, rows, { lifespanMs }).added).toEqual([]);
+  });
+
+  it('lists the alive rows a record has no event for, the artist’s included', () => {
+    const events = [{ k: 'reply', did: 'did:plc:a', offMs: 21_915, pre: 1 }];
+    const missing = unrecordedWitness(rows, events, { lifespanMs });
+    expect(missing.map((r) => r.offMs)).toEqual([57_227, 151_344, 200_000, 653_384]);
+  });
+
+  it('leaves out a row whose key cannot be timed', () => {
+    const odd = [{ k: 'like', did: 'did:plc:z', offMs: 10, rkey: 'L1' }];
+    expect(unrecordedWitness(odd, [], { lifespanMs })).toEqual([]);
+  });
+
+  it('reads an unmeasured piece off its log, the way the reply counted it', () => {
+    const { preSeal, events } = logAsMeasurement(rows, { lifespanMs, selfDid: SELF });
+    expect(preSeal).toEqual({ likes: 1, reposts: 0, quotes: 1, threadPosts: 3, participants: 4 });
+    // Withdrawn rows stay in the log, struck through, not in the events.
+    expect(events.some((e) => e.did === 'did:plc:c')).toBe(false);
+    expect(events.find((e) => e.did === SELF).self).toBe(1);
+    expect(events.find((e) => e.offMs === 700_000).pre).toBe(0);
+    expect(events[0]).toMatchObject({ k: 'reply', h: 'a.test', t: 'whoa', pre: 1 });
+  });
+
+  it('names the log in the source once', () => {
+    expect(sourceWithWitness('constellation.microcosm.blue')).toBe('constellation.microcosm.blue + jetstream');
+    expect(sourceWithWitness('constellation.microcosm.blue + jetstream')).toBe(
+      'constellation.microcosm.blue + jetstream',
+    );
+    expect(sourceWithWitness('')).toBe('constellation.microcosm.blue + jetstream');
   });
 });
