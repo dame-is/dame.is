@@ -6,7 +6,7 @@
 // fifteen minutes and a few cents of embeddings), and safe to rerun.
 //
 // Usage:
-//   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… AI_GATEWAY_API_KEY=… \
+//   SUPABASE_URL=… SUPABASE_SECRET_KEY=… AI_GATEWAY_API_KEY=… \
 //     node scripts/index-search.mjs
 //
 // Those three are sensitive variables on the Vercel project, so `vercel env

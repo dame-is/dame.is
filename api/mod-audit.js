@@ -28,7 +28,7 @@
 import { ME_DID } from '../src/config.js';
 import { resolvePds } from '../src/lib/atproto.js';
 import { createScorer } from '../src/lib/moderation/score.js';
-import { select, selectAll, upsert, update } from './_lib/modDb.js';
+import { authHeaders, serviceKey, select, selectAll, upsert, update } from './_lib/modDb.js';
 import { loadReference } from './_lib/reference.js';
 import { authorize } from './_lib/serviceAuth.js';
 
@@ -52,13 +52,11 @@ async function currentAudit() {
 /** POST a row and get it back, for tables with a generated id. */
 async function insertReturning(table, row) {
   const url = process.env.SUPABASE_URL.replace(/\/$/, '');
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+  const key = serviceKey();
   const res = await fetch(`${url}/rest/v1/${table}`, {
     method: 'POST',
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders(key),
       'Content-Type': 'application/json',
       'Content-Profile': 'mod',
       Prefer: 'return=representation',

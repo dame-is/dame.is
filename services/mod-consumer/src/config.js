@@ -158,12 +158,13 @@ export function assertConfig() {
   const missing = [];
   if (!process.env.SUPABASE_URL) missing.push('SUPABASE_URL');
   if (
+    !process.env.SUPABASE_SECRET_KEY &&
     !process.env.SUPABASE_SERVICE_ROLE_KEY &&
     !process.env.SUPABASE_SERVICE_KEY
   ) {
     // Named differently from the other consumers on this box, which use
-    // SUPABASE_KEY. api/_lib/modDb.js reads these two names and only these two.
-    missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    // SUPABASE_KEY. api/_lib/modDb.js reads these three names and only these.
+    missing.push('SUPABASE_SECRET_KEY');
   }
   // The template ships `MOD_IDENTIFIER=did:plc:` as a prompt to fill in, and a
   // bare prefix would pass a truthiness check, log in on the app password

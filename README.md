@@ -640,7 +640,7 @@ nothing is generated.
   (`SEARCH_RERANK_DAILY_CAP`, 500 unless set); past the cap, or if the
   reranker fails, results keep the database's own order with a looser cutoff.
 
-Needs `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AI_GATEWAY_API_KEY` and
+Needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or the legacy `SUPABASE_SERVICE_ROLE_KEY`), `AI_GATEWAY_API_KEY` and
 `CRON_SECRET`, all set on the Vercel project.
 
 ## Local development

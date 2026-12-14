@@ -6,8 +6,8 @@
 //
 // Auth: the request must carry `Authorization: Bearer <CRON_SECRET>` (Vercel
 // sends this automatically for cron invocations), and an unset CRON_SECRET
-// refuses every request. Needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and
-// AI_GATEWAY_API_KEY.
+// refuses every request. Needs SUPABASE_URL, SUPABASE_SECRET_KEY (or the
+// legacy SUPABASE_SERVICE_ROLE_KEY) and AI_GATEWAY_API_KEY.
 
 import { syncSearchIndex } from './_lib/searchIndex.js';
 

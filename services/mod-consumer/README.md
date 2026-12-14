@@ -154,10 +154,11 @@ cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node
 
 ## Gotchas already paid for
 
-- **`SUPABASE_SERVICE_ROLE_KEY`, not `SUPABASE_KEY`.** The other three consumers
+- **`SUPABASE_SECRET_KEY`, not `SUPABASE_KEY`.** The other three consumers
   on this box use the latter name. `api/_lib/modDb.js` reads
-  `SUPABASE_SERVICE_ROLE_KEY` or `SUPABASE_SERVICE_KEY` and nothing else, so
-  `SUPABASE_KEY` here is silently ignored.
+  `SUPABASE_SECRET_KEY`, then the legacy `SUPABASE_SERVICE_ROLE_KEY` or
+  `SUPABASE_SERVICE_KEY`, and nothing else, so `SUPABASE_KEY` here is silently
+  ignored.
 - **The app password needs DM access ticked.** A plain one is excluded from
   `chat.bsky.*` and the DM loop finds nothing, silently and forever. The
   consumer probes this at boot and says so in the log.
