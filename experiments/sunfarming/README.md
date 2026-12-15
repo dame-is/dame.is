@@ -78,6 +78,11 @@ the thing has been done:
 8. Let a day and a night go by. The batteries fill, the lights stay on after
    dark, and at dawn the island is finished.
 
+Nothing more happens on First Light after that, so the card that says it is
+finished has one way out, and it sails to Tern Rock: the button, the close
+button and a tap beside the card all go there. A game left on a finished
+First Light opens on Tern Rock.
+
 The island's clock is held through the first seven, so the sun stays where
 the lesson needs it and nothing is burned while the player reads. A step
 asks for a state, not a deed: a panel put somewhere else still counts, and a

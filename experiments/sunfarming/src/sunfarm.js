@@ -158,6 +158,10 @@ export function createSunfarm({
   }
 
   let game = gameFor(book.current);
+  // Nothing more happens on the tutorial island once it is finished, so a
+  // game left there opens on the island after it.
+  if (game.spec.lesson && game.done)
+    game = gameFor(nextIsland(game.spec.id).id);
   book.current = game.spec.id;
 
   // Throws when WebGL isn't to be had; the caller says so on the page.

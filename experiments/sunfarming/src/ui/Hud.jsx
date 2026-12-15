@@ -471,6 +471,13 @@ export default function Hud({ farm, host, fill, social, onExit, exitLabel }) {
     cross(to, () => farm.openIsland(id));
   };
 
+  // Off the tutorial island once it is finished. Nothing more happens there,
+  // so this is every way out of its last card, a tap beside it included.
+  const sailOn = () => {
+    farm.acknowledge();
+    if (fin?.next) sail(fin.next.id);
+  };
+
   // The tutorial island, from its first step.
   const teach = () => {
     markHelpSeen();
@@ -1277,13 +1284,7 @@ export default function Hud({ farm, host, fill, social, onExit, exitLabel }) {
         )}
 
         {screen === 'finished' && fin && fin.lesson && (
-          <Card
-            title={`${fin.name} runs on the sun`}
-            onClose={() => {
-              farm.acknowledge();
-              refocus();
-            }}
-          >
+          <Card title={`${fin.name} runs on the sun`} onClose={sailOn}>
             <p className="sunfarm-card-lede">
               A whole day and night, and the generator never started. That is
               the game.
@@ -1295,22 +1296,8 @@ export default function Hud({ farm, host, fill, social, onExit, exitLabel }) {
             <div className="sunfarm-card-foot">
               <button
                 type="button"
-                className="sunfarm-btn sunfarm-btn--plain"
-                onClick={() => {
-                  farm.acknowledge();
-                  refocus();
-                }}
-              >
-                Stay a while
-              </button>
-              <button
-                type="button"
                 className="sunfarm-btn sunfarm-btn--primary"
-                onClick={() => {
-                  const { id } = fin.next;
-                  farm.acknowledge();
-                  sail(id);
-                }}
+                onClick={sailOn}
               >
                 Sail to {fin.next.name}
               </button>
