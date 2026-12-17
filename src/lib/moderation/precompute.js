@@ -15,6 +15,7 @@
 // vouch table that looks finished and is wrong.
 
 import { APPVIEW, ME_DID } from '../../config.js';
+import { fetchWithTimeout } from '../atproto.js';
 import { GRAPH_LIST_NSID } from '../graphLists.js';
 
 /** `getFollows` pages at 100. */
@@ -31,6 +32,15 @@ const PAGE = 100;
  */
 const MAX_PAGES = 15;
 
+/**
+ * `listRecords` pages to read from dame's own repo before giving up.
+ *
+ * These reads decide who is PROTECTED, and the snapshot replaces the protected
+ * set with what they return. So a read that cannot finish throws instead of
+ * returning part of the answer, and the old set stays in place.
+ */
+const MAX_RECORD_PAGES = 1000;
+
 /** How many follow lists to fetch at once. */
 const CONCURRENCY = 8;
 
@@ -41,7 +51,9 @@ const CONCURRENCY = 8;
  * The distinction is load-bearing. An account you follow that has been
  * deactivated or taken down answers 400 from getFollows and always will;
  * retrying it forever is how a snapshot livelocks with everything else done.
- * A 429 or a 5xx is worth coming back for.
+ * Every other failure (a 429, any 5xx, a 401 or 403 from something in between,
+ * a 404 or a 408) is worth coming back for. Treating those as permanent wrote
+ * a member off as "inactive or removed" for one bad answer from the AppView.
  *
  * @returns {{ body: object|null, permanent: boolean }}
  */
@@ -53,13 +65,12 @@ async function getJson(url, fetchImpl, signal, tries = 3) {
         signal,
       });
       if (res.ok) return { body: await res.json(), permanent: false };
-      if (![429, 502, 503, 504].includes(res.status)) {
-        return { body: null, permanent: true };
-      }
+      if (res.status === 400) return { body: null, permanent: true };
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
     }
-    await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    // No wait after the last try: nothing follows it but giving up.
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, 500 * (i + 1)));
   }
   return { body: null, permanent: false };
 }
@@ -71,10 +82,18 @@ async function getJson(url, fetchImpl, signal, tries = 3) {
  * PLC lookup to find the host, and is cached. The AppView's viewer-filtering
  * problem that rules it out for harvesting does not apply here, because these
  * calls are unauthenticated and so have no viewer to filter for.
+ *
+ * `failed` is set when a page could not be read, the first or a later one.
+ * `complete: false` without it means the page cap or the deadline cut it.
  */
 export async function followsOf(
   did,
-  { fetchImpl = fetch, signal, appview = APPVIEW, deadline = Infinity } = {},
+  {
+    fetchImpl = fetchWithTimeout,
+    signal,
+    appview = APPVIEW,
+    deadline = Infinity,
+  } = {},
 ) {
   const out = [];
   let cursor;
@@ -89,13 +108,48 @@ export async function followsOf(
       `${appview}/xrpc/app.bsky.graph.getFollows?actor=${encodeURIComponent(did)}&limit=${PAGE}` +
       (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
     const { body, permanent } = await getJson(url, fetchImpl, signal);
-    if (!body) return { dids: out, complete: false, aborted: false, permanent };
+    if (!body) {
+      return {
+        dids: out,
+        complete: false,
+        aborted: false,
+        permanent,
+        failed: true,
+      };
+    }
     for (const f of body.follows || []) if (f?.did) out.push(f.did);
     cursor = body.cursor;
     if (!cursor)
       return { dids: out, complete: true, aborted: false, permanent: false };
   }
   return { dids: out, complete: false, aborted: false, permanent: false };
+}
+
+/**
+ * Every record in one collection of a repo, or a throw.
+ *
+ * Never part of them. A failed page used to end the read early and hand back
+ * what had arrived, and the snapshot then deleted the protected rows of
+ * everyone on the pages it never got, so people dame follows lost the veto
+ * until the next rebuild.
+ */
+async function listAllRecords({ pds, did, collection, fetchImpl, signal }) {
+  const out = [];
+  let cursor;
+  for (let page = 0; page < MAX_RECORD_PAGES; page += 1) {
+    const url =
+      `${pds}/xrpc/com.atproto.repo.listRecords?repo=${encodeURIComponent(did)}` +
+      `&collection=${collection}&limit=100` +
+      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    const { body } = await getJson(url, fetchImpl, signal);
+    if (!body) throw new Error(`could not read ${collection} from ${pds}`);
+    out.push(...(body.records || []));
+    cursor = body.cursor;
+    if (!cursor) return out;
+  }
+  throw new Error(
+    `more than ${MAX_RECORD_PAGES * 100} ${collection} records; refusing a partial read`,
+  );
 }
 
 /**
@@ -108,25 +162,17 @@ export async function followsOf(
 export async function readCircle({
   pds,
   did = ME_DID,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
 } = {}) {
-  const out = [];
-  let cursor;
-  for (let page = 0; page < 40; page += 1) {
-    const url =
-      `${pds}/xrpc/com.atproto.repo.listRecords?repo=${encodeURIComponent(did)}` +
-      `&collection=app.bsky.graph.follow&limit=100` +
-      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-    const { body } = await getJson(url, fetchImpl, signal);
-    if (!body) break;
-    for (const r of body.records || []) {
-      if (r?.value?.subject) out.push(r.value.subject);
-    }
-    cursor = body.cursor;
-    if (!cursor) break;
-  }
-  return [...new Set(out)];
+  const records = await listAllRecords({
+    pds,
+    did,
+    collection: 'app.bsky.graph.follow',
+    fetchImpl,
+    signal,
+  });
+  return [...new Set(records.map((r) => r?.value?.subject).filter(Boolean))];
 }
 
 /**
@@ -135,6 +181,10 @@ export async function readCircle({
  * Pure orchestration: the caller supplies `pending` (members still to do) and
  * two sinks, so this runs identically against Supabase in a cron and against a
  * Map in a test. Stops when the time budget is spent and reports what is left.
+ *
+ * `partial` lists members whose follow list was cut short by the page cap.
+ * Their edges are kept and they are marked done. A member with a page that
+ * kept failing is reported in `unreadable` instead, with nothing written.
  *
  * @param {object} opts
  * @param {string[]} opts.pending           circle members with no follow list yet
@@ -148,7 +198,7 @@ export async function indexCircleFollows({
   writeEdges,
   markDone,
   budgetMs = 45_000,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
   onProgress,
 }) {
@@ -170,11 +220,10 @@ export async function indexCircleFollows({
       }
       const member = queue.shift();
       if (!member) return;
-      const { dids, complete, aborted, permanent } = await followsOf(member, {
-        fetchImpl,
-        signal,
-        deadline,
-      });
+      const { dids, complete, aborted, permanent, failed } = await followsOf(
+        member,
+        { fetchImpl, signal, deadline },
+      );
       if (aborted) {
         // Ran out of budget mid-member. Write nothing and mark nothing: a
         // partial follow list recorded as complete would understate this
@@ -184,9 +233,12 @@ export async function indexCircleFollows({
         stopped = true;
         return;
       }
-      if (!complete && dids.length === 0) {
-        // Could not read them at all. A permanent failure is reported so the
-        // caller can stop asking: an account that is deactivated or taken down
+      if (failed) {
+        // A page could not be read, the first or a later one. Write and mark
+        // nothing, for the same reason as the clock: a follow list cut short
+        // by a failed page would understate this member's vouches for the
+        // life of the snapshot. A permanent failure is reported so the caller
+        // can stop asking: an account that is deactivated or taken down
         // answers 400 forever, and leaving it pending blocks the snapshot for
         // good. A transient one is simply left for the next firing.
         unreadable.push({ member, permanent });
@@ -224,25 +276,11 @@ export async function indexCircleFollows({
 export async function readCurationMembers({
   pds,
   did = ME_DID,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
 } = {}) {
-  const pages = async (collection) => {
-    const out = [];
-    let cursor;
-    for (let i = 0; i < 200; i += 1) {
-      const url =
-        `${pds}/xrpc/com.atproto.repo.listRecords?repo=${encodeURIComponent(did)}` +
-        `&collection=${collection}&limit=100` +
-        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-      const { body } = await getJson(url, fetchImpl, signal);
-      if (!body) break;
-      out.push(...(body.records || []));
-      cursor = body.cursor;
-      if (!cursor) break;
-    }
-    return out;
-  };
+  const pages = (collection) =>
+    listAllRecords({ pds, did, collection, fetchImpl, signal });
 
   const lists = await pages('app.bsky.graph.list');
   // Lists the graph-lists cron rebuilds from engagement and proximity are
@@ -328,6 +366,7 @@ export function referenceFrom({
  * @param {object} state
  * @param {number} state.pending   circle members with no follow list yet
  * @param {number} state.vouches   vouch rows for this snapshot (0 = not aggregated)
+ * @param {number} [state.edges]   staged edges for this snapshot, when counted
  * @param {number} state.ageDays   age of the snapshot
  * @param {number} [state.maxAgeDays]
  * @param {boolean} [state.exists] is there a snapshot at all
@@ -337,6 +376,7 @@ export function referenceFrom({
 export function nextAction({
   pending,
   vouches,
+  edges,
   ageDays,
   maxAgeDays = 7,
   exists = true,
@@ -344,6 +384,12 @@ export function nextAction({
 }) {
   if (restart || !exists) return 'start';
   if (pending > 0) return 'collect';
-  if (vouches === 0) return 'finalise';
-  return ageDays >= maxAgeDays ? 'start' : 'idle';
+  if (vouches > 0) return ageDays >= maxAgeDays ? 'start' : 'idle';
+  // A snapshot that came to nothing (every member written off, no edges to
+  // aggregate) finalises to nothing every time and is never scored against,
+  // since reference.js reads the newest snapshot that has vouches. Left to
+  // finalise, it would hold off the next rebuild for good while scoring went
+  // on reading an older one. So after a day it is rebuilt instead.
+  if (edges === 0 && ageDays >= Math.min(1, maxAgeDays)) return 'start';
+  return 'finalise';
 }
