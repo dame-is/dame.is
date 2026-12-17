@@ -954,7 +954,7 @@ export async function runCommand(
 
     const code = shortCode(plan.id);
     // The receipt of an approval: the way back while the code is still in
-    // front of her, and the rest as a question when nothing carries it on.
+    // front of dame, and the rest as a question when nothing carries it on.
     const receipt = (out, describe) => {
       const moved = addedOrRecorded(out);
       return asking(
@@ -1107,7 +1107,7 @@ export async function runCommand(
   const message = byDid ? out.message.replaceAll(cmd.actor, at) : out.message;
 
   // The way back, and the way to look closer, offered with the receipt while it
-  // is still in front of her. The way back names this account by DID, so it
+  // is still in front of dame. The way back names this account by DID, so it
   // takes off exactly this one whatever else was added since, and it is
   // offered only when the block put them on the list.
   const after =

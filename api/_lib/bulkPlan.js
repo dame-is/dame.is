@@ -1544,7 +1544,7 @@ async function heldByName(plan, dids) {
  * take back: the mark comes off, and the account stays.
  *
  * An account dame also added by name through another plan stays on the list:
- * undoing a batch takes back the batch, not her own choice. Only this plan's
+ * undoing a batch takes back the batch, not dame's own choice. Only this plan's
  * row is closed. An approval being carried on (continuation.js) stops.
  */
 export async function undoPlan(

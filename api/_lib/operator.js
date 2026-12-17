@@ -352,7 +352,7 @@ export const DEPS = {
  *
  * dame's words and what code wrote around them are not fenced as untrusted,
  * because they are not other people's writing, and fencing them made the
- * agent tell dame her own words had arrived from the network. Angle brackets
+ * agent tell dame that dame's own words had arrived from the network. Angle brackets
  * and backticks are replaced so they cannot forge a fence. Each reason IS
  * fenced: a model wrote it in a turn that read strangers' posts, so it can
  * carry their words. A reason holds no brackets (noteFor removes them), so it
@@ -436,7 +436,7 @@ function withoutRecordKeys(text) {
 /**
  * Does any of these handles, DIDs or codes appear in this text, as a whole
  * token? Case-insensitive. A bare substring match read "@fan.test" as naming
- * "n.test" and told the write check dame named someone she did not. Record
+ * "n.test" and told the write check dame named someone dame did not. Record
  * keys are not searched (see withoutRecordKeys).
  */
 function mentioned(text, needles) {
@@ -913,7 +913,7 @@ export function buildActionTools(ctx, deps = DEPS) {
    * directly, because the classic path never involves a model at all.
    */
   const gate = async (action, offer = null, { askFirst = false } = {}) => {
-    // A change aimed at something dame pointed at in her own words is put to
+    // A change aimed at something dame pointed at in dame's own words is put to
     // dame as a question a thumbs-up can answer. It is stored as the classic
     // commands it stands for, which run without a model. One aimed at someone
     // the agent found by itself (named only in its own messages, or on a plan
@@ -1150,7 +1150,7 @@ export function buildActionTools(ctx, deps = DEPS) {
             approvedBands: p.approved_bands,
             approvedWho: p.totals?.approved_who ?? null,
             // The words that asked for a plan are dame's, and a read-only
-            // guest sees what was done but not why she asked for it.
+            // guest sees what was done but not why dame asked for it.
             ...(ctx.canWrite ? { note: noteText(p.note) } : {}),
           }));
         } catch (err) {

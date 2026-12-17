@@ -1661,7 +1661,7 @@ describe('ported: checked writes', () => {
     );
   });
 
-  it('offers an account dame named in one of her earlier messages', async () => {
+  it("offers an account dame named in one of dame's earlier messages", async () => {
     const deps = refusing();
     const ctx = ctxFor({
       checkWrites: true,
@@ -1936,7 +1936,7 @@ describe('ported: checked writes', () => {
       );
     });
 
-    it('is read as sent by dame when her earlier message names it', async () => {
+    it("is read as sent by dame when dame's earlier message names it", async () => {
       const deps = refusing({ findPlan: vi.fn(async () => planA) });
       const ctx = ctxFor({
         checkWrites: true,
