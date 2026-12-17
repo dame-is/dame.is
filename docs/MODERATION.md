@@ -681,14 +681,14 @@ at Plans → `6fa2491d` filtered to label `arguing` or `neutral` with state
 `added`; `approved_via` still says `triage:hostile`. `triage_plan` with
 `recheck: true` does the same for any other plan, with today's readers.
 
-| Variable                  | Default             | Is                                              |
-| ------------------------- | ------------------- | ----------------------------------------------- |
-| `MOD_JUDGE_MODEL`         | `typesafe-ai/jev`   | the evaluation model; `off` disables checks     |
-| `MOD_CHECK_MODEL`         | `openai/gpt-6-luna` | second opinion on an uncertain write check      |
-| `MOD_INTENT_ALLOW`        | 0.6                 | run at or above                                 |
-| `MOD_INTENT_REFUSE`       | 0.2                 | refuse below                                    |
-| `MOD_ESCALATION_MODEL`    | `zai/glm-5.3-flash` | agent step-up and triage second reader          |
-| `MOD_ESCALATION_FALLBACK` | `zai/glm-5.3`       | tried by the gateway when the second wave fails |
+| Variable                  | Default             | Is                                                                                  |
+| ------------------------- | ------------------- | ----------------------------------------------------------------------------------- |
+| `MOD_JUDGE_MODEL`         | `typesafe-ai/jev`   | the evaluation model; `off` sends every check to the second opinion                 |
+| `MOD_CHECK_MODEL`         | `openai/gpt-6-luna` | second opinion on an uncertain write check; with both `off`, the agent cannot write |
+| `MOD_INTENT_ALLOW`        | 0.6                 | run at or above                                                                     |
+| `MOD_INTENT_REFUSE`       | 0.2                 | refuse below                                                                        |
+| `MOD_ESCALATION_MODEL`    | `zai/glm-5.3-flash` | agent step-up and triage second reader                                              |
+| `MOD_ESCALATION_FALLBACK` | `zai/glm-5.3`       | tried by the gateway when the second wave fails                                     |
 
 Every model call is recorded in `mod.llm_usage` under its own `kind` and
 `model`: `dm-agent`, `dm-agent-escalated`, `judge`, `judge-escalated`,

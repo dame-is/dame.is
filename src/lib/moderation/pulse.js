@@ -31,6 +31,7 @@
 import { APPVIEW } from '../../config.js';
 import { resolveActor } from './target.js';
 import { postWebUrl } from './links.js';
+import { fetchWithTimeout } from '../atproto.js';
 
 export const DEFAULT_WINDOW_HOURS = 24;
 
@@ -44,6 +45,12 @@ export const DEFAULT_WINDOW_HOURS = 24;
  * wants a different tool.
  */
 export const MAX_WINDOW_HOURS = 168;
+
+/** The most posts the model is handed. The `more` follow-up asks for 150. */
+const MAX_SAMPLE = 150;
+
+/** The longest delay a timer takes. Past it Node fires after 1 ms. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** How many author feeds to read at once. Matches precompute's fan-out. */
 const CONCURRENCY = 8;
@@ -103,7 +110,9 @@ async function getJson(url, fetchImpl, signal, tries = 3) {
         return { body: null, permanent: true };
       }
     } catch (err) {
-      if (err?.name === 'AbortError') throw err;
+      // Once the signal has fired a retry fails at once and then sleeps, so
+      // the error goes straight up.
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
     }
     await new Promise((r) => setTimeout(r, 500 * (i + 1)));
   }
@@ -130,7 +139,7 @@ const AT_URI = /^at:\/\/([^/]+)\/([^/]+)\/([^/?#]+)/;
  */
 export async function resolveSlice(
   spec,
-  { fetchImpl = fetch, signal, appview = APPVIEW } = {},
+  { fetchImpl = fetchWithTimeout, signal, appview = APPVIEW } = {},
 ) {
   const raw = String(spec ?? '').trim();
   if (!raw || /^(circle|follows|following|my circle)$/i.test(raw)) {
@@ -193,6 +202,27 @@ export function domainOf(url) {
 }
 
 /**
+ * When a post was made: the earlier of `createdAt`, which the author sets,
+ * and `indexedAt`, which the AppView sets. The AppView sorts feeds the same
+ * way, and a post dated in the future cannot sort ahead of newer ones.
+ */
+function postTime(record, post) {
+  const times = [record?.createdAt, post?.indexedAt]
+    .map((t) => Date.parse(t))
+    .filter(Number.isFinite);
+  return times.length ? Math.min(...times) : 0;
+}
+
+/**
+ * When an item entered the feed. A repost sits in an author feed at the time
+ * of the repost, not of the post, so paging and the window go by that.
+ */
+function feedTime(item, p) {
+  const reposted = Date.parse(item?.reason?.indexedAt);
+  return Number.isFinite(reposted) ? reposted : p.at;
+}
+
+/**
  * One feed item, flattened to the fields a digest actually reads.
  *
  * `reason` is what marks a repost, and it is read here rather than inferred
@@ -206,6 +236,8 @@ export function normalisePost(item) {
   if (!post?.uri || typeof record?.text !== 'string') return null;
   const embed = post.embed || {};
   const type = String(embed.$type || '');
+  // A quote with media carries the media's type one level down.
+  const media = `${type} ${String(embed.media?.$type || '')}`;
   const reposter = item?.reason?.by;
   return {
     uri: post.uri,
@@ -214,7 +246,7 @@ export function normalisePost(item) {
     displayName: post.author?.displayName || '',
     text: record.text,
     createdAt: record.createdAt || post.indexedAt || null,
-    at: Date.parse(record.createdAt || post.indexedAt || 0) || 0,
+    at: postTime(record, post),
     likes: post.likeCount ?? 0,
     reposts: post.repostCount ?? 0,
     replies: post.replyCount ?? 0,
@@ -228,8 +260,8 @@ export function normalisePost(item) {
     repostedBy: reposter?.handle || reposter?.did || null,
     amplifiedBy: reposter?.handle ? [reposter.handle] : [],
     said: !reposter,
-    hasImage: type.includes('images') || type.includes('recordWithMedia'),
-    hasVideo: type.includes('video'),
+    hasImage: media.includes('images'),
+    hasVideo: media.includes('video'),
     isQuote: type.includes('record'),
     langs: record.langs || [],
     links: linksIn(record, embed),
@@ -293,7 +325,7 @@ export async function authorWindow(
   {
     sinceMs,
     hours = DEFAULT_WINDOW_HOURS,
-    fetchImpl = fetch,
+    fetchImpl = fetchWithTimeout,
     signal,
     appview = APPVIEW,
     includeReplies = false,
@@ -312,7 +344,16 @@ export async function authorWindow(
       `${appview}/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(did)}` +
       `&limit=${limit}&filter=${filter}` +
       (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-    const { body, permanent } = await getJson(url, fetchImpl, signal);
+    // A signal that fires mid-request is time running out, the same as the
+    // deadline between pages.
+    let got;
+    try {
+      got = await getJson(url, fetchImpl, signal);
+    } catch (err) {
+      if (!signal?.aborted) throw err;
+      return { posts: out, complete: false, aborted: true, permanent: false };
+    }
+    const { body, permanent } = got;
     if (!body) {
       return { posts: out, complete: false, aborted: false, permanent };
     }
@@ -321,8 +362,9 @@ export async function authorWindow(
     for (const item of body.feed || []) {
       const p = normalisePost(item);
       if (!p) continue;
-      oldest = Math.min(oldest, p.at);
-      if (p.at >= sinceMs) out.push(p);
+      const t = feedTime(item, p);
+      oldest = Math.min(oldest, t);
+      if (t >= sinceMs) out.push(p);
     }
 
     cursor = body.cursor;
@@ -347,7 +389,7 @@ export async function circleWindow({
   dids,
   sinceMs,
   hours = DEFAULT_WINDOW_HOURS,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
   appview = APPVIEW,
   includeReplies = false,
@@ -355,7 +397,7 @@ export async function circleWindow({
   budgetMs = 60_000,
   onProgress,
 }) {
-  const queue = [...new Set(dids || [])];
+  const queue = [...new Set((dids || []).filter(Boolean))];
   const total = queue.length;
   const byUri = new Map();
   const cut = [];
@@ -365,13 +407,14 @@ export async function circleWindow({
   let stopped = false;
 
   async function worker() {
-    while (!stopped) {
-      const did = queue.shift();
-      if (!did) return;
+    while (!stopped && queue.length) {
+      // Checked before taking a member, so one not read stays counted as
+      // unread.
       if (Date.now() >= deadline) {
         stopped = true;
         return;
       }
+      const did = queue.shift();
       const r = await authorWindow(did, {
         sinceMs,
         hours,
@@ -382,6 +425,9 @@ export async function circleWindow({
         deadline,
       });
       if (r.aborted) {
+        // Out of time partway through. Back on the queue, so it counts as
+        // unread rather than as half-read.
+        queue.unshift(did);
         stopped = true;
         return;
       }
@@ -429,10 +475,11 @@ export async function feedWindow({
   uri,
   kind = 'feed',
   sinceMs,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
   appview = APPVIEW,
   includeReplies = true,
+  deadline = Infinity,
 }) {
   const method =
     kind === 'list' ? 'app.bsky.feed.getListFeed' : 'app.bsky.feed.getFeed';
@@ -446,15 +493,36 @@ export async function feedWindow({
     const url =
       `${appview}/xrpc/${method}?${param}=${encodeURIComponent(uri)}&limit=${PAGE}` +
       (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
-    const { body } = await getJson(url, fetchImpl, signal);
-    if (!body) break;
+    let body = null;
+    let late = Date.now() >= deadline;
+    if (!late) {
+      try {
+        ({ body } = await getJson(url, fetchImpl, signal));
+      } catch (err) {
+        if (!signal?.aborted) throw err;
+        late = true;
+      }
+    }
+    if (!body) {
+      // Not even the first page: an empty window from a feed that does not
+      // exist, or never answered, would read as a quiet day.
+      if (page === 0) {
+        throw new Error(
+          late
+            ? `the ${kind} ${uri} did not answer in time.`
+            : `could not read the ${kind} ${uri}. It may not exist, or its server may be down.`,
+        );
+      }
+      break;
+    }
 
     let oldest = Infinity;
     for (const item of body.feed || []) {
       const p = normalisePost(item);
       if (!p) continue;
-      oldest = Math.min(oldest, p.at);
-      if (p.at < sinceMs) continue;
+      const t = feedTime(item, p);
+      oldest = Math.min(oldest, t);
+      if (t < sinceMs) continue;
       if (!includeReplies && p.isReply) continue;
       // A feed can serve the same post twice across pages as its ranking
       // shifts underneath the cursor. Counting it twice would overstate how
@@ -590,12 +658,13 @@ export function selectPosts(
     const taken = new Map();
     const kept = [];
     for (const p of list) {
+      // Checked first, so a cap of zero takes nothing.
+      if (kept.length >= cap) break;
       const key = p.handle || p.did;
       const n = taken.get(key) || 0;
       if (n >= perAuthor) continue;
       taken.set(key, n + 1);
       kept.push(p);
-      if (kept.length >= cap) break;
     }
     return kept;
   };
@@ -650,6 +719,14 @@ function describeEmpty(p) {
 }
 
 /**
+ * A post's at:// URI in DID form, the shape a real post has. The record key
+ * and a did:web host are chosen by the author, so anything else is left out
+ * rather than printed.
+ */
+const POST_URI =
+  /^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[A-Za-z0-9.-]{1,253})\/app\.bsky\.feed\.post\/[A-Za-z0-9._:~-]{1,64}$/;
+
+/**
  * One post as a header line plus its text, with a MARKER the answer can cite.
  *
  * The marker is how a digest points at a specific post without spending its
@@ -659,6 +736,10 @@ function describeEmpty(p) {
  * number that indexes a list the tool returned cannot name a post the digest
  * never saw, which is the property that lets the link be rendered tappable at
  * the other end.
+ *
+ * The header ends with the post's at:// URI, for a tool that takes a post
+ * (get_thread, preflight_post, scan_post, watch_post) in the same turn. It is
+ * DID-based, so it carries no handle, and it sits inside the caller's fence.
  */
 function renderOne(p, now, chars, n) {
   const amp = ampOf(p);
@@ -671,17 +752,22 @@ function renderOne(p, now, chars, n) {
           .map((h) => `@${h}`)
           .join(', ')}${amp > 4 ? ', …' : ''})`
       : '') +
-    (p.isReply ? ' · reply' : '');
-  const trimmed = p.text.trim();
-  const body = !trimmed
+    (p.isReply ? ' · reply' : '') +
+    (POST_URI.test(p.uri) ? ` · ${p.uri}` : '');
+  // Cut by code point, so the cut never leaves half a surrogate pair.
+  const text = Array.from(p.text.trim());
+  const body = !text.length
     ? describeEmpty(p)
-    : trimmed.length > chars
-      ? `${trimmed.slice(0, chars - 1)}…`
-      : trimmed;
+    : text.length > chars
+      ? `${text.slice(0, chars - 1).join('')}…`
+      : text.join('');
   const tail = p.links.length
     ? `\n  links: ${[...new Set(p.links.map(domainOf).filter(Boolean))].join(', ')}`
     : '';
-  return `${head}\n  ${body.replace(/\n+/g, ' ')}${tail}`;
+  // One line of text per post, so nobody's text can start a line that looks
+  // like another post's header.
+  const line = body.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, ' ');
+  return `${head}\n  ${line}${tail}`;
 }
 
 /**
@@ -761,6 +847,8 @@ function cacheGet(key, now) {
 }
 
 function cacheSet(key, value, now) {
+  // Delete first, so a refreshed entry moves to the back of the eviction order.
+  CACHE.delete(key);
   CACHE.set(key, { at: now, ...value });
   while (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value);
 }
@@ -784,20 +872,42 @@ export async function pulse({
   limit = 60,
   perAuthor = 3,
   includeReplies = false,
-  fetchImpl = fetch,
+  fetchImpl = fetchWithTimeout,
   signal,
   appview = APPVIEW,
   budgetMs = 60_000,
   now = Date.now(),
   useCache = true,
 } = {}) {
+  // One budget for the whole digest, enforced in flight as well as between
+  // requests. A page that never answers would otherwise hold the job queue
+  // long after the budget ran out. The caller's signal (the tool loop's
+  // deadline) stops it too.
+  const budget = Math.min(
+    MAX_TIMER_MS,
+    Math.max(1, Math.ceil(Number(budgetMs)) || 60_000),
+  );
+  const deadline = Date.now() + budget;
+  const outOfTime = AbortSignal.timeout(budget);
+  const stop = signal ? AbortSignal.any([signal, outOfTime]) : outOfTime;
+  // The combined signal holds its sources weakly, so the timeout is hung off
+  // it to keep it alive until it fires, as atproto.js does.
+  if (stop !== outOfTime) stop.timeoutSignal = outOfTime;
+
   const window = Math.min(
     MAX_WINDOW_HOURS,
     Math.max(1, Number(hours) || DEFAULT_WINDOW_HOURS),
   );
   const sinceMs = now - window * 3_600_000;
+  // The model chooses `limit`, and every sampled post goes back into its
+  // context, so it is bounded here.
+  const sample = Math.min(MAX_SAMPLE, Math.max(1, Math.floor(limit) || 60));
 
-  const slice = await resolveSlice(source, { fetchImpl, signal, appview });
+  const slice = await resolveSlice(source, {
+    fetchImpl,
+    signal: stop,
+    appview,
+  });
   if (slice.kind === 'circle' && !circleDids.length) {
     throw new Error(
       'the circle is empty in this snapshot, so there is nobody to read. Run /api/mod-precompute.',
@@ -821,26 +931,31 @@ export async function pulse({
             sinceMs,
             hours: window,
             fetchImpl,
-            signal,
+            signal: stop,
             appview,
             includeReplies,
-            budgetMs,
+            budgetMs: deadline - Date.now(),
           })
         : await feedWindow({
             uri: slice.uri,
             kind: slice.kind,
             sinceMs,
             fetchImpl,
-            signal,
+            signal: stop,
             appview,
             includeReplies,
+            deadline,
           });
-    if (useCache) cacheSet(key, fetched, now);
+    // A read the caller gave up on is not kept: the turn that asked has
+    // already failed, and the next ask has a full budget of its own. A read
+    // cut short by this digest's own budget is kept, because asking again
+    // would hit the same budget.
+    if (useCache && !signal?.aborted) cacheSet(key, fetched, now);
   }
 
   const totals = summariseWindow(fetched.posts);
   const selection = selectPosts(fetched.posts, {
-    limit,
+    limit: sample,
     perAuthor,
     sort,
     focus,

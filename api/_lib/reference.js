@@ -114,10 +114,13 @@ export async function loadReference() {
 export function makeIo({ ref, takenAt, pulseBudgetMs = 25_000 }) {
   const scorer = createScorer(ref);
   return {
-    async preflight(link) {
-      const target = await resolveTarget(link);
-      const harvest = await harvestPost(target.uri);
-      const scores = await scorer.score(harvest.participants.map((p) => p.did));
+    async preflight(link, { signal } = {}) {
+      const target = await resolveTarget(link, { signal });
+      const harvest = await harvestPost(target.uri, { signal });
+      const scores = await scorer.score(
+        harvest.participants.map((p) => p.did),
+        { signal },
+      );
       const summary = summarise(harvest, scores, { excludeSelf: ME_DID });
       return {
         target,

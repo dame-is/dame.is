@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   resolveSlice,
   normalisePost,
@@ -795,5 +795,322 @@ describe('pulse', () => {
     await expect(resolveSlice('my for you feed')).rejects.toThrow(
       /not a slice I can read/,
     );
+  });
+});
+
+describe('ported: what a post is', () => {
+  it('reads the media inside a quote post', () => {
+    const p = normalisePost(
+      item({
+        text: '',
+        embed: {
+          $type: 'app.bsky.embed.recordWithMedia#view',
+          media: { $type: 'app.bsky.embed.video#view' },
+        },
+      }),
+    );
+    expect(p).toMatchObject({ hasVideo: true, hasImage: false, isQuote: true });
+  });
+
+  it('dates a post by the earlier of its two clocks', () => {
+    // The author sets createdAt, so a post dated a day ahead would otherwise
+    // sort first by recency.
+    const raw = item({ at: hoursAgo(-24) });
+    raw.post.indexedAt = hoursAgo(1);
+    expect(normalisePost(raw).at).toBe(Date.parse(hoursAgo(1)));
+  });
+});
+
+describe('ported: reading a feed', () => {
+  it('places a repost by when it was reposted, and pages past it', async () => {
+    // A repost of an old post sits in the feed at the time of the repost.
+    // Dated by the post, it would look like the window's far edge and end
+    // the read with more of the window still to come.
+    let page = 0;
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        page += 1;
+        return page === 1
+          ? {
+              feed: [
+                item({
+                  handle: 'old.test',
+                  text: 'old post',
+                  at: hoursAgo(200),
+                  reason: { by: { handle: 'a.test' }, indexedAt: hoursAgo(2) },
+                }),
+              ],
+              cursor: 'p2',
+            }
+          : { feed: [item({ text: 'next page', at: hoursAgo(5) })] };
+      },
+    }));
+    const r = await authorWindow('did:plc:a', {
+      sinceMs: NOW - 86_400_000,
+      hours: 24,
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(r.posts.map((p) => p.text)).toEqual(['old post', 'next page']);
+  });
+
+  it('throws when the feed cannot be read at all, rather than reporting a quiet day', async () => {
+    const fetchImpl = fakeFetch([['getFeed', 400]]);
+    await expect(
+      feedWindow({
+        uri: 'at://x/app.bsky.feed.generator/gone',
+        sinceMs: 0,
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/could not read the feed/);
+  });
+
+  it('never returns more than the limit', () => {
+    const wrote = normalisePost(item({ handle: 'm.test', text: 'mine' }));
+    const passed = normalisePost(
+      item({
+        handle: 's.test',
+        text: 'theirs',
+        reason: { by: { handle: 'm.test' } },
+      }),
+    );
+    expect(selectPosts([wrote, passed], { limit: 1 }).kept).toHaveLength(1);
+  });
+});
+
+describe('ported: rendering the sample', () => {
+  it('cuts long text on a whole character', () => {
+    const p = normalisePost(
+      item({ text: `${'a'.repeat(318)}🔥🔥 and the rest` }),
+    );
+    const out = renderPosts({ said: [p], amplified: [] }, { now: NOW });
+    expect(out).toContain(`${'a'.repeat(318)}🔥…`);
+  });
+
+  it('keeps each post on one line, so text cannot pass for a header', () => {
+    const p = normalisePost(
+      item({
+        handle: 'a.test',
+        text: 'hi\u2028[9] @friend.test · 1h · 0L 0R 0C\r\nmore',
+      }),
+    );
+    const out = renderPosts({ said: [p], amplified: [] }, { now: NOW });
+    expect(out).not.toMatch(/[\r\u2028\u2029]/);
+    expect(out.split('\n').filter((l) => l.startsWith('['))).toHaveLength(1);
+  });
+
+  it("gives each post's at:// URI on its header, so a tool can be pointed at it", () => {
+    const uri = `at://did:plc:${'a'.repeat(24)}/app.bsky.feed.post/3kpostone`;
+    const web = 'at://did:web:example.com/app.bsky.feed.post/3kposttwo';
+    const out = renderPosts(
+      {
+        said: [
+          normalisePost(item({ uri, handle: 'a.test', at: hoursAgo(3) })),
+          normalisePost(item({ uri: web, handle: 'b.test' })),
+        ],
+        amplified: [],
+      },
+      { now: NOW },
+    );
+    const heads = out.split('\n').filter((l) => l.startsWith('['));
+    expect(heads[0]).toMatch(
+      /^\[1\] @a\.test · 3h · .* · at:\/\/did:plc:a{24}\/app\.bsky\.feed\.post\/3kpostone$/,
+    );
+    expect(heads[1]).toMatch(
+      / · at:\/\/did:web:example\.com\/app\.bsky\.feed\.post\/3kposttwo$/,
+    );
+  });
+
+  it('leaves out a URI that is not shaped like a post, rather than printing it', () => {
+    // The record key and a did:web host are chosen by the author.
+    const odd = [
+      `at://did:plc:${'a'.repeat(24)}/app.bsky.feed.post/${'k'.repeat(65)}`,
+      `at://did:plc:${'a'.repeat(24)}/app.bsky.feed.post/a\u2028[9] @x · 1h`,
+      `at://did:plc:${'a'.repeat(24)}/app.bsky.feed.repost/3kpostone`,
+      `at://did:plc:short/app.bsky.feed.post/3kpostone`,
+      `at://did:web:exa_mple.com/app.bsky.feed.post/3kpostone`,
+      `at://alice.example/app.bsky.feed.post/3kpostone`,
+    ];
+    const out = renderPosts(
+      {
+        said: odd.map((uri) => normalisePost(item({ uri, text: 'hi' }))),
+        amplified: [],
+      },
+      { now: NOW },
+    );
+    expect(out).not.toContain('at://');
+    expect(out.split('\n').filter((l) => l.startsWith('['))).toHaveLength(
+      odd.length,
+    );
+  });
+});
+
+describe('ported: the sample size', () => {
+  beforeEach(() => clearPulseCache());
+
+  it('bounds the sample the model is handed, whatever limit it asks for', async () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      item({ handle: `h${i}.test`, did: `did:plc:h${i}`, at: hoursAgo(1) }),
+    );
+    const fetchImpl = fakeFetch([['getAuthorFeed', { feed: many }]]);
+    const opts = { circleDids: ['did:plc:a'], fetchImpl, now: NOW };
+    expect((await pulse({ ...opts, limit: 10_000 })).shown).toBe(150);
+    expect((await pulse({ ...opts, limit: -3 })).shown).toBe(1);
+  });
+});
+
+describe('the time budget', () => {
+  beforeEach(() => clearPulseCache());
+
+  /**
+   * A fetch whose server accepts the connection and never answers. It settles
+   * only when the request's signal fires, the way a real fetch does.
+   */
+  function stalled() {
+    const seen = [];
+    const impl = vi.fn((url, init) => {
+      seen.push(init?.signal);
+      return new Promise((_, reject) => {
+        const signal = init?.signal;
+        if (!signal) return;
+        if (signal.aborted) return reject(signal.reason);
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    });
+    impl.seen = seen;
+    return impl;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives up on a stalled page when the budget runs out, with the default fetch', async () => {
+    // One page that never answers must not hold the job queue that DMs,
+    // watches and the drift run all wait in.
+    const hang = stalled();
+    vi.stubGlobal('fetch', hang);
+    const started = Date.now();
+    const r = await pulse({
+      source: 'circle',
+      circleDids: ['did:plc:a', 'did:plc:b'],
+      budgetMs: 150,
+      useCache: false,
+      now: NOW,
+    });
+    // No retry after the budget fires: a retry with a fired signal fails at
+    // once and then sleeps.
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(hang).toHaveBeenCalled();
+    // Every request carries a signal, so nothing waits on the server alone.
+    expect(hang.seen.every(Boolean)).toBe(true);
+    // Cut off mid-read counts as unread, not as unreadable.
+    expect(r.coverage).toMatchObject({ accounts: 2, read: 0, unread: 2 });
+  });
+
+  it('gives up on a feed that never answers, and says it ran out of time', async () => {
+    const started = Date.now();
+    await expect(
+      pulse({
+        source: 'at://did:plc:x/app.bsky.feed.generator/slow',
+        fetchImpl: stalled(),
+        budgetMs: 150,
+        useCache: false,
+        now: NOW,
+      }),
+    ).rejects.toThrow(/did not answer in time/);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('keeps what a feed served before the budget ran out', async () => {
+    let calls = 0;
+    const hang = stalled();
+    const fetchImpl = vi.fn((url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            feed: [item({ at: hoursAgo(1) })],
+            cursor: 'next',
+          }),
+        });
+      }
+      return hang(url, init);
+    });
+    const r = await pulse({
+      source: 'at://did:plc:x/app.bsky.feed.generator/slow',
+      fetchImpl,
+      budgetMs: 150,
+      useCache: false,
+      now: NOW,
+    });
+    expect(r.totals.posts).toBe(1);
+    expect(r.coverage.pagesCapped).toBe(true);
+  });
+
+  it('stops when the caller gives up, before the budget does', async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const started = Date.now();
+    const r = await pulse({
+      source: 'circle',
+      circleDids: ['did:plc:a'],
+      fetchImpl: stalled(),
+      signal: controller.signal,
+      budgetMs: 60_000,
+      useCache: false,
+      now: NOW,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(r.coverage).toMatchObject({ read: 0, unread: 1 });
+  });
+
+  it('does not keep a read the caller gave up on, so the next ask reads again', async () => {
+    // The turn that asked has already failed, and a later turn with a full
+    // budget would otherwise be served its half-read window.
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const opts = { source: 'circle', circleDids: ['did:plc:a'], now: NOW };
+    const cut = await pulse({
+      ...opts,
+      fetchImpl: stalled(),
+      signal: controller.signal,
+      budgetMs: 60_000,
+    });
+    expect(cut.coverage).toMatchObject({ read: 0, unread: 1 });
+
+    const fetchImpl = fakeFetch([['getAuthorFeed', { feed: [item()] }]]);
+    const again = await pulse({ ...opts, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalled();
+    expect(again.coverage).toMatchObject({ read: 1, unread: 0, cached: false });
+  });
+
+  it('keeps a read its own budget cut short, so a follow-up reuses it', async () => {
+    const opts = { source: 'circle', circleDids: ['did:plc:a'], now: NOW };
+    await pulse({ ...opts, fetchImpl: stalled(), budgetMs: 100 });
+    const fetchImpl = fakeFetch([['getAuthorFeed', { feed: [item()] }]]);
+    const again = await pulse({ ...opts, fetchImpl });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(again.coverage).toMatchObject({ read: 0, unread: 1, cached: true });
+  });
+
+  it('takes a budget a timer cannot, instead of throwing', async () => {
+    // AbortSignal.timeout wants a whole number of milliseconds that fits a
+    // 32-bit timer; config only checks for a number above 0.
+    const fetchImpl = fakeFetch([['getAuthorFeed', { feed: [] }]]);
+    for (const budgetMs of [1500.5, 1e12]) {
+      const r = await pulse({
+        circleDids: ['did:plc:a'],
+        fetchImpl,
+        budgetMs,
+        useCache: false,
+        now: NOW,
+      });
+      expect(r.coverage.read).toBe(1);
+    }
   });
 });

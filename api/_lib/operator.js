@@ -26,7 +26,10 @@
 //    something it could capture. The veto means the worst a captured turn can
 //    do to someone dame follows is nothing.
 //  - Per-call caps: 500 adds per approval, 240 reads per triage, ten accounts
-//    per add_to_list. The model can call again; it cannot write 8,000 in one go.
+//    per add_to_list or approval by name. The model can call again; it cannot
+//    write 8,000 in one go. The calls in one step run one at a time, so two
+//    approvals of one plan cannot both read the same waiting accounts and
+//    write each of them twice.
 //  - The decision log. Every write records dame's literal message and an
 //    `approved_via` prefixed with `agent`, so "why am I on your list" can still
 //    tell "dame typed my handle" from "a model read dame's sentence".
@@ -53,14 +56,17 @@ import {
   pulseCallsIn,
   DEFAULT_VOICE,
 } from '../../src/lib/moderation/agent.js';
-import { KINDS, LABELS } from '../../src/lib/moderation/command.js';
+import { KINDS, LABELS, parseActor } from '../../src/lib/moderation/command.js';
 import {
   planLink,
   whyLink,
   postWebUrl,
 } from '../../src/lib/moderation/links.js';
 import { BANDS } from '../../src/lib/moderation/score.js';
-import { resolveActor } from '../../src/lib/moderation/target.js';
+import {
+  resolveActor,
+  resolveTarget,
+} from '../../src/lib/moderation/target.js';
 import {
   proposePlan,
   findPlan,
@@ -70,10 +76,12 @@ import {
   reviewPlan,
   cancelPlan,
   undoPlan,
-  lastActedPlan,
+  lastChange,
   historyFor,
   handlesFor,
   countDecisions,
+  CLOSE_BANDS,
+  HELD_BANDS,
   decisionsFor,
   activitySince,
   shortCode,
@@ -90,17 +98,42 @@ import {
   withFallback,
 } from './tiers.js';
 import { select } from './modDb.js';
+import { continueLater } from './continuation.js';
 
-const num = (v, d) => (v == null || v === '' ? d : Number(v));
+/**
+ * A number from the environment, or the default when unset, not a number, or
+ * negative. A typo must not turn a cap into NaN, which no step count equals.
+ */
+const num = (v, d) => {
+  const n = Number(v);
+  return v == null || v === '' || !Number.isFinite(n) || n < 0 ? d : n;
+};
+
+/**
+ * A deadline in milliseconds from the environment, or the default when it is
+ * not a whole number from 1 (0 too, where `off` allows it) to 2^31-1.
+ * AbortSignal.timeout throws on a fraction, and a timer past 2^31-1 fires
+ * after 1 ms. The droplet's config.js reports such a value at startup; this
+ * keeps one from reaching a timer on the Vercel path, which has no config.js.
+ */
+const deadline = (v, d, { off = false } = {}) => {
+  const n = Number(v);
+  const ok = Number.isInteger(n) && n >= (off ? 0 : 1) && n <= 2 ** 31 - 1;
+  return v == null || v === '' || !ok ? d : n;
+};
 
 /**
  * Tool-loop steps for one agent turn.
  *
  * Higher than the analyst's 12. "Block the hostile quoters" is scan, triage,
  * maybe triage again, review, approve, and a reply -- and each atmosphere read
- * along the way is a step too.
+ * along the way is a step too. A whole number of at least 1, because the loop
+ * stops only when the step count equals it exactly.
  */
-export const OPERATOR_STEPS = num(process.env.MOD_OPERATOR_STEPS, 24);
+export const OPERATOR_STEPS = Math.max(
+  1,
+  Math.floor(num(process.env.MOD_OPERATOR_STEPS, 24)),
+);
 
 /**
  * The deadline for a whole agent turn, tools included.
@@ -109,9 +142,11 @@ export const OPERATOR_STEPS = num(process.env.MOD_OPERATOR_STEPS, 24);
  * purpose: a harvest of a viral post is sixty pages per source, and a triage is
  * a wave of model calls of its own. It still exists for the reason the
  * analyst's does: a socket that never returns must not wedge the one job queue
- * the droplet has.
+ * the droplet has. It ends a model call in flight, the calls left in a step do
+ * not start after it, and scan_post, triage_plan and watch_post hand it on to
+ * the harvest, the scoring and the triage they start.
  */
-export const OPERATOR_TIMEOUT_MS = num(
+export const OPERATOR_TIMEOUT_MS = deadline(
   process.env.MOD_OPERATOR_TIMEOUT_MS,
   300_000,
 );
@@ -127,13 +162,15 @@ export const OPERATOR_TIMEOUT_MS = num(
  * longer over a bigger context, and nothing comes after it, so it waits
  * longer. 0 turns the watchdog off.
  */
-export const OPERATOR_CALL_TIMEOUT_MS = num(
+export const OPERATOR_CALL_TIMEOUT_MS = deadline(
   process.env.MOD_OPERATOR_CALL_TIMEOUT_MS,
   45_000,
+  { off: true },
 );
-export const ESCALATION_CALL_TIMEOUT_MS = num(
+export const ESCALATION_CALL_TIMEOUT_MS = deadline(
   process.env.MOD_ESCALATION_CALL_TIMEOUT_MS,
   90_000,
+  { off: true },
 );
 
 /** A model call that did not come back inside its window. */
@@ -187,7 +224,7 @@ const ACTING = `ACTING ON THE LIST.
 - undo takes a plan's additions back off the list, the most recent one by default. cancel_plan records a decision not to act on a plan.
 - PROTECTED accounts are refused at the write whatever you call. If one is refused, say so; do not look for a way around it.
 
-HOW FAR TO GO WITHOUT ASKING. When dame has said what to do, do it, in bulk too: "block everyone being hostile in the quotes" means scan, triage, approve hostile. If a step would add more than about 25 accounts and dame has not clearly asked for that scope, call approve_plan with ask_first: true and give the counts in one line. Removing someone or undoing something dame pointed at needs no count check.
+HOW FAR TO GO WITHOUT ASKING. When dame has said what to do, do it, in bulk too: "block everyone being hostile in the quotes" means scan, triage, approve hostile. If a step would add more than about 25 accounts and dame has not clearly asked for that scope, call approve_plan with ask_first: true and give the counts in one line. "go on", "continue" or "keep going" after an approval means approve the same plan the same way again. Removing someone or undoing something dame pointed at needs no count check.
 
 ASKING FIRST. Every write tool takes ask_first: true. Nothing is written: the exact change is put to dame as a question, and a thumbs-up or "yes" from dame runs exactly that, without you. Use it whenever you want dame's OK, then ask in one short line. Never ask dame to type a command.
 
@@ -289,13 +326,14 @@ export const DEPS = {
   reviewPlan,
   cancelPlan,
   undoPlan,
-  lastActedPlan,
+  lastChange,
   historyFor,
   handlesFor,
   runTriage,
   reviewTriage,
   recentPlans,
   resolveActor,
+  resolveTarget,
   countDecisions,
   decisionsFor,
   checkIntent,
@@ -304,18 +342,50 @@ export const DEPS = {
   stopWatch,
   liveWatches,
   activitySince,
+  continueLater,
 };
 
 /**
- * A plan's note, as plain text. Written by this system: either "bulk <kind>
- * from <post>" or dame's own message with the agent's reason in brackets. Not
- * fenced as untrusted, because it is not other people's writing, and fencing
- * it made the agent tell dame her own words had arrived from the network.
+ * A plan's note, as a model reads it back. Either "bulk <kind> from <post>",
+ * or dame's own message followed by the agent's reason in brackets (see
+ * noteFor), and a cancel appends " (cancelled)".
+ *
+ * dame's words and what code wrote around them are not fenced as untrusted,
+ * because they are not other people's writing, and fencing them made the
+ * agent tell dame her own words had arrived from the network. Angle brackets
+ * and backticks are replaced so they cannot forge a fence. Each reason IS
+ * fenced: a model wrote it in a turn that read strangers' posts, so it can
+ * carry their words. A reason holds no brackets (noteFor removes them), so it
+ * ends at the first "]" after its marker. A marker dame typed and never
+ * closed runs on over the reason after it, which stays inside the fence, and
+ * so does a reason cut short before its "]".
  */
-const noteText = (note) =>
-  String(note || '')
-    .replace(/[`<>]/g, "'")
-    .slice(0, 200);
+const AGENT_MARK = ' [agent: ';
+const AGENT_REASON = / \[agent: ([^\]]*)\]?/g;
+/** How much of each piece of a note is read back, and of the whole note. */
+const NOTE_PIECE = 200;
+const NOTE_MAX = 1000;
+const noteText = (note) => {
+  const s = String(note || '');
+  const pieces = [];
+  let at = 0;
+  for (const m of s.matchAll(AGENT_REASON)) {
+    pieces.push({ text: s.slice(at, m.index) }, { text: m[1], reason: true });
+    at = m.index + m[0].length;
+  }
+  pieces.push({ text: s.slice(at) });
+  let left = NOTE_MAX;
+  let out = '';
+  for (const { text, reason } of pieces) {
+    const part = text.slice(0, Math.min(NOTE_PIECE, left));
+    left -= part.length;
+    out += reason
+      ? ` ${untrusted('agent-reason', part)}`
+      : part.replace(/[`<>]/g, "'");
+    if (left <= 0) break;
+  }
+  return out;
+};
 
 /** A tool failure the model can read and explain, instead of a dead turn. */
 const failed = (err) => ({
@@ -327,43 +397,121 @@ const failed = (err) => ({
  *
  * dame's literal message first, because "dame wrote this sentence on this
  * date" is the part of "why am I on your list" that needs no reconstruction.
- * The model's stated reason rides after it, marked as the model's.
+ * The model's stated reason rides after it, marked as the model's, with its
+ * brackets made spaces so it cannot end its own marker early or start
+ * another.
  */
 function noteFor(raw, reason) {
   const why = String(reason || '')
+    .replace(/[[\]]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 200);
-  return why ? `${raw} [agent: ${why}]` : raw;
+  return why ? `${raw}${AGENT_MARK}${why}]` : raw;
 }
 
-/** Does any of these strings appear in this text? Case-insensitive. */
+/** The account a profile or starter-pack path names, at the start of a path. */
+const ACTOR_PATH = /^\/(?:profile|starter-pack|start)\/[^\s/?#]+/i;
+
+/**
+ * The text with everything after the account in a link or at:// URI removed.
+ * Whoever writes a record picks its key, and a key may contain "." and ":",
+ * so a record's key can spell a handle, a DID or a plan code. The path and
+ * query of a link to any other site can spell anything. What stays is the
+ * account of an at:// URI, the host of a link, and the account in
+ * `/profile/<account>`, `/starter-pack/<account>` and `/start/<account>`, so
+ * those still name who a link points at. A link counts with or without its
+ * `https://`.
+ */
+function withoutRecordKeys(text) {
+  return String(text ?? '')
+    .replace(/(at:\/\/[^\s/]+)\/\S*/gi, '$1')
+    .replace(/(\/(?:profile|starter-pack|start)\/[^\s/?#]+)[/?#]\S*/gi, '$1')
+    .replace(
+      /(?<![\w.@-])(https?:\/\/[^\s/?#]+|[a-z0-9-]+(?:\.[a-z0-9-]+)+)([/?#]\S*)/gi,
+      (_, host, path) => host + (ACTOR_PATH.exec(path)?.[0] ?? ''),
+    );
+}
+
+/**
+ * Does any of these handles, DIDs or codes appear in this text, as a whole
+ * token? Case-insensitive. A bare substring match read "@fan.test" as naming
+ * "n.test" and told the write check dame named someone she did not. Record
+ * keys are not searched (see withoutRecordKeys).
+ */
 function mentioned(text, needles) {
-  const hay = String(text ?? '').toLowerCase();
-  return needles.some((n) => n && hay.includes(String(n).toLowerCase()));
+  const hay = withoutRecordKeys(text).toLowerCase();
+  return needles.some((n) => {
+    const needle = String(n ?? '').toLowerCase();
+    if (!needle) return false;
+    let at = hay.indexOf(needle);
+    while (at !== -1) {
+      const before = hay[at - 1] ?? '';
+      const after = hay.slice(at + needle.length, at + needle.length + 2);
+      // A handle may end a sentence with a full stop, but not run on into a
+      // longer domain, or sit inside one or inside a DID.
+      if (
+        !/[a-z0-9.:_%-]/.test(before) &&
+        !/^([a-z0-9_%-]|\.[a-z0-9])/.test(after)
+      ) {
+        return true;
+      }
+      at = hay.indexOf(needle, at + 1);
+    }
+    return false;
+  });
 }
 
-/** Posts referred to in a message: at:// URIs and bsky.app post links. */
+/**
+ * The text with every untrusted fence taken out. The bot's own earlier
+ * messages can repeat strangers' words inside fences, and a name that
+ * appears only in one of those is not something the bot or dame named.
+ * untrusted() escapes "<" inside a fence, so a quote cannot close its own.
+ */
+const outsideFences = (t) =>
+  String(t ?? '').replace(
+    /<untrusted source="[^"]*">[\s\S]*?<\/untrusted>/g,
+    ' ',
+  );
+
+/** A record key, without the full stop or colon of the sentence around it. */
+const keyOf = (raw) => raw.replace(/[.:]+$/, '');
+
+/** A post's at:// URI as resolveTarget builds it, with its key exactly. */
+const POST_URI = /^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/?#]+)$/;
+
+/**
+ * The line dmLoop adds to a message to name the post sent last in the
+ * conversation. That post came with an earlier message, not this one.
+ */
+const REMEMBERED = /\[The post last sent in this conversation: [^\]]*\]/g;
+
+/**
+ * Posts referred to in a message: at:// post URIs, and post links from any
+ * client, which all serve the same /profile/<actor>/post/<rkey> path. The
+ * author is a DID or a handle, as written.
+ */
 export function postRefs(text) {
   const s = String(text ?? '');
   const out = [];
   for (const m of s.matchAll(
-    /at:\/\/(did:[a-z]+:[a-zA-Z0-9._%-]+)\/app\.bsky\.feed\.post\/([a-zA-Z0-9]+)/g,
+    /at:\/\/([^\s/]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._:~-]+)/g,
   )) {
-    out.push({ author: m[1], rkey: m[2] });
+    out.push({ author: m[1], rkey: keyOf(m[2]) });
   }
   for (const m of s.matchAll(
-    /bsky\.app\/profile\/([^/\s]+)\/post\/([a-zA-Z0-9]+)/g,
+    /\/profile\/([^\s/?#]+)\/post\/([A-Za-z0-9._:~-]+)/g,
   )) {
-    out.push({ author: m[1], rkey: m[2] });
+    out.push({ author: m[1], rkey: keyOf(m[2]) });
   }
-  return out;
+  return out.filter((r) => r.rkey);
 }
 
 const ACCOUNT_SOURCE = {
   attached: 'the author of the post dame attached',
   said: "named in dame's message",
   earlier: "named in the assistant's previous message",
+  ownerEarlier: "named in one of dame's earlier messages",
   conversation: 'mentioned earlier in this conversation',
   none: 'not mentioned anywhere in this conversation',
 };
@@ -380,8 +528,9 @@ const ACCOUNT_SOURCE = {
 export function accountPhrase({ label, source, inPlan = null }) {
   const where = ACCOUNT_SOURCE[source] ?? ACCOUNT_SOURCE.none;
   if (!inPlan) return `${label} (${where})`;
-  const fromTalk =
-    source === 'said' || source === 'earlier' || source === 'attached';
+  const fromTalk = ['said', 'earlier', 'ownerEarlier', 'attached'].includes(
+    source,
+  );
   return `${label} (${inPlan}${fromTalk ? `; ${where}` : ''})`;
 }
 
@@ -394,14 +543,32 @@ export function planFact(row) {
   return `in this plan, band ${row.band}, no triage label`;
 }
 
+// The post clauses (attached to unnamedPost) say where the plan's post sits
+// in the conversation. A plan has at most one, and only when it has a post.
 const PLAN_SOURCE = {
   latest: 'the most recent change to the list',
   thisTurn: 'created while answering this message',
   attached: 'the plan for the post dame attached',
+  ownerPost: 'the plan for a post dame sent earlier in this conversation',
+  otherPost: 'the plan for a different post, not the one dame attached',
+  earlierPost: "the plan for a post named in the assistant's previous message",
+  convoPost: 'the plan for a post mentioned earlier in this conversation',
+  unnamedPost: 'the plan for a post not found in the recent messages',
   said: "named in dame's message",
   earlier: "named in the assistant's previous message",
+  ownerEarlier: "named in one of dame's earlier messages",
   conversation: 'mentioned earlier in this conversation',
   none: 'not mentioned anywhere in this conversation',
+};
+
+/** A watched post, named the same way. */
+const WATCHED = {
+  attached: 'the post dame attached',
+  ownerPost: 'a post dame sent earlier in this conversation',
+  otherPost: 'a different post, not the one dame attached,',
+  earlierPost: "a post named in the assistant's previous message",
+  convoPost: 'a post mentioned earlier in this conversation',
+  unnamedPost: 'a post not found in the recent messages',
 };
 
 function stamp(iso) {
@@ -456,11 +623,37 @@ export function planPhrase({
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** An account as a classic command takes it: a DID, a link, or @handle. */
+/**
+ * A model-supplied account as a classic command names it: a DID or @handle,
+ * or null when it is neither (a profile link counts as what it links to).
+ * Parsed by the same code as a typed command, so free text from the model
+ * never reaches a write, the write check's description, or a stored question.
+ */
 export function asCommandActor(account) {
-  const a = String(account ?? '').trim();
-  if (a.startsWith('did:') || /^https?:\/\//.test(a)) return a;
-  return `@${a.replace(/^@/, '')}`;
+  let actor = null;
+  try {
+    actor = parseActor(
+      String(account ?? '')
+        .trim()
+        .replace(/^@/, ''),
+    );
+  } catch {
+    // A stray "%" in a profile link makes the decode throw.
+    actor = null;
+  }
+  if (!actor) return null;
+  return actor.startsWith('did:') ? actor : `@${actor}`;
+}
+
+/** The accounts as asCommandActor reads them, or an error naming the rest. */
+function commandActors(accounts) {
+  const actors = accounts.map(asCommandActor);
+  const bad = accounts.filter((_, i) => !actors[i]);
+  return bad.length
+    ? {
+        error: `Not a handle, DID or profile link: ${bad.join(', ').slice(0, 200)}. Nothing was done.`,
+      }
+    : { actors };
 }
 
 /** Up to five names, then a count, for a line dame reads. */
@@ -551,37 +744,90 @@ export function buildActionTools(ctx, deps = DEPS) {
     return plan;
   };
 
-  // The authors of the posts dame put in this message, resolved once.
-  let authors = null;
-  const attachedAuthors = async () => {
-    if (authors) return authors;
-    authors = new Set();
-    for (const ref of postRefs(ctx.said)) {
-      try {
-        authors.add(
-          ref.author.startsWith('did:')
-            ? ref.author
-            : await deps.resolveActor(ref.author),
-        );
-      } catch {
-        /* an unresolvable author is simply not matched */
-      }
+  // A post author as a DID, resolved once per turn. The promise is what is
+  // kept, so lookups made in parallel share one resolution. An author that
+  // cannot be resolved is null and matches nothing.
+  const dids = new Map();
+  const didOf = (author) => {
+    if (!dids.has(author)) {
+      dids.set(
+        author,
+        (async () => {
+          try {
+            const actor = decodeURIComponent(author);
+            return actor.startsWith('did:')
+              ? actor
+              : await deps.resolveActor(actor);
+          } catch {
+            return null;
+          }
+        })(),
+      );
     }
-    return authors;
+    return dids.get(author);
   };
 
-  /** Where a target came from, worked out by code from the conversation. */
-  const accountSource = async (account, plan = null) =>
-    (await accountInfo(account, plan)).phrase;
+  // The authors of the posts dame put in this message. Accounts checked in
+  // parallel all wait for the whole set rather than reading it half filled.
+  let authors = null;
+  const attachedAuthors = () =>
+    (authors ??= Promise.all(
+      postRefs(ctx.said).map((r) => didOf(r.author)),
+    ).then((found) => new Set(found.filter(Boolean))));
 
-  /** The same, with what a question to dame needs: the source and a label. */
-  const accountInfo = async (account, plan = null) => {
-    const given = String(account ?? '')
-      .trim()
-      .replace(/^@/, '');
-    const fromLink = /bsky\.app\/profile\/([^/?#\s]+)/.exec(given)?.[1];
+  /** Does this part of the conversation refer to this post, by author and key? */
+  const refersTo = async (text, post) => {
+    for (const ref of postRefs(text)) {
+      if (ref.rkey === post.rkey && (await didOf(ref.author)) === post.did)
+        return true;
+    }
+    return false;
+  };
+
+  /**
+   * Where a post sits in the conversation: one of the post clauses in
+   * PLAN_SOURCE, or null for anything but a post's at:// URI, or when code
+   * cannot tell. Matched on author DID and record key together, because
+   * anyone can give a post of their own the same key as someone else's. The
+   * key is taken exactly, so a post whose key is another's plus a full stop
+   * does not match where that other post is named.
+   *
+   * It is a different post only when this message carries posts and each is
+   * known to be another one. The post named as sent last does not count,
+   * because it came with an earlier message. A link with the same key whose
+   * author did not resolve leaves it unknown.
+   */
+  const postPlace = async (uri) => {
+    const m = POST_URI.exec(String(uri ?? ''));
+    const did = m ? await didOf(m[1]) : null;
+    if (!did) return null;
+    const post = { did, rkey: m[2] };
+    if (await refersTo(ctx.said, post)) return 'attached';
+    if (await refersTo(ctx.ownerText, post)) return 'ownerPost';
+    let unsure = false;
+    for (const ref of postRefs(ctx.said)) {
+      if (ref.rkey === post.rkey && !(await didOf(ref.author))) unsure = true;
+    }
+    const sent = postRefs(String(ctx.said ?? '').replace(REMEMBERED, ''));
+    if (sent.length && !unsure) return 'otherPost';
+    if (await refersTo(outsideFences(ctx.earlier), post)) return 'earlierPost';
+    if (await refersTo(outsideFences(ctx.convoText), post)) return 'convoPost';
+    return unsure ? null : 'unnamedPost';
+  };
+
+  /**
+   * Where a target came from, and the label a question to dame shows. Takes
+   * an actor as asCommandActor returns it.
+   *
+   * `fromDame` is true when the asker pointed at the account in their own
+   * words: the author of a post they attached, or a name in this message or
+   * an earlier one of theirs. A name that appears only in the assistant's
+   * messages does not count, because those can repeat what strangers wrote.
+   */
+  const accountInfo = async (actor, plan = null) => {
+    const given = String(actor ?? '').replace(/^@/, '');
     let did = given.startsWith('did:') ? given : null;
-    let handle = fromLink || (did ? null : given);
+    let handle = did ? null : given;
     try {
       if (!did) did = await deps.resolveActor(given);
     } catch {
@@ -596,11 +842,15 @@ export function buildActionTools(ctx, deps = DEPS) {
     }
     const needles = [given, did, handle].filter(Boolean);
     const label = handle ? `@${handle}` : did || given;
+    const attached = Boolean(did) && (await attachedAuthors()).has(did);
+    const inDameText = mentioned(ctx.ownerText, needles);
     let source = 'none';
-    if (did && (await attachedAuthors()).has(did)) source = 'attached';
+    if (attached) source = 'attached';
     else if (mentioned(ctx.said, needles)) source = 'said';
-    else if (mentioned(ctx.earlier, needles)) source = 'earlier';
-    else if (mentioned(ctx.convoText, needles)) source = 'conversation';
+    else if (mentioned(outsideFences(ctx.earlier), needles)) source = 'earlier';
+    else if (inDameText) source = 'ownerEarlier';
+    else if (mentioned(outsideFences(ctx.convoText), needles))
+      source = 'conversation';
     let inPlan = null;
     if (plan) {
       try {
@@ -612,28 +862,38 @@ export function buildActionTools(ctx, deps = DEPS) {
     return {
       phrase: accountPhrase({ label, source, inPlan }),
       source,
+      fromDame: source === 'attached' || source === 'said' || inDameText,
       label,
+      did,
       inPlan,
     };
   };
 
-  /** Where a plan came from, and when. */
-  const planSource = (plan, extra = []) => planInfo(plan, extra).phrase;
-
-  /** The same, with the source keys a question to dame needs. */
-  const planInfo = (plan, extra = []) => {
+  /**
+   * Where a plan came from and when, and whether dame pointed at it.
+   *
+   * Pointed at means the plan's post is one dame sent, or dame gave its code.
+   * A plan made this turn, or the latest change for a bare undo, is said to
+   * the check but is not pointed at on its own: the agent chose it, possibly
+   * from a post nobody sent.
+   */
+  const planInfo = async (plan, extra = []) => {
     const code = shortCode(plan.id);
     const sources = [...extra];
     if (ctx.plans?.includes(code)) sources.push('thisTurn');
-    const rkey = String(plan.totals?.uri || '')
-      .split('/')
-      .pop();
-    if (rkey && postRefs(ctx.said).some((r) => r.rkey === rkey)) {
-      sources.push('attached');
-    }
+    const post = await postPlace(plan.totals?.uri);
+    if (post) sources.push(post);
     if (mentioned(ctx.said, [code])) sources.push('said');
-    else if (mentioned(ctx.earlier, [code])) sources.push('earlier');
-    else if (mentioned(ctx.convoText, [code])) sources.push('conversation');
+    else if (mentioned(outsideFences(ctx.earlier), [code]))
+      sources.push('earlier');
+    else if (mentioned(ctx.ownerText, [code])) sources.push('ownerEarlier');
+    else if (mentioned(outsideFences(ctx.convoText), [code]))
+      sources.push('conversation');
+    const pointedAt =
+      post === 'attached' ||
+      post === 'ownerPost' ||
+      sources.includes('said') ||
+      mentioned(ctx.ownerText, [code]);
     return {
       phrase: planPhrase({
         code,
@@ -643,7 +903,7 @@ export function buildActionTools(ctx, deps = DEPS) {
         approvedAt: plan.approved_at,
       }),
       sources,
-      pointedAt: sources.length > 0,
+      pointedAt,
     };
   };
 
@@ -653,10 +913,13 @@ export function buildActionTools(ctx, deps = DEPS) {
    * directly, because the classic path never involves a model at all.
    */
   const gate = async (action, offer = null, { askFirst = false } = {}) => {
-    // A change dame or this conversation pointed at is put to dame as a
-    // question a thumbs-up can answer. One aimed at someone the agent found by
-    // itself is refused and NOT offered: a stranger's post that talked the
-    // model into "block @x" must not get as far as a one-tap yes.
+    // A change aimed at something dame pointed at in her own words is put to
+    // dame as a question a thumbs-up can answer. It is stored as the classic
+    // commands it stands for, which run without a model. One aimed at someone
+    // the agent found by itself (named only in its own messages, or on a plan
+    // it made from a post dame never sent) is refused and NOT offered: a
+    // stranger's post that talked the model into "block @x" must not get as
+    // far as a one-tap yes.
     const ask = (why) => {
       if (!offer?.pointedAt || !ctx.pending) {
         return {
@@ -715,9 +978,13 @@ export function buildActionTools(ctx, deps = DEPS) {
           .optional()
           .describe('which engagement to plan for. Default everyone.'),
       }),
-      execute: async ({ post, who = 'everyone' }) => {
+      execute: async ({ post, who = 'everyone' }, { abortSignal } = {}) => {
         try {
-          const plan = await deps.proposePlan({ link: post, kind: who });
+          const plan = await deps.proposePlan({
+            link: post,
+            kind: who,
+            signal: abortSignal,
+          });
           const postUrl = postWebUrl(plan.uri);
           const planUrl = planLink(plan.code);
           if (postUrl) ctx.links.add(postUrl);
@@ -733,6 +1000,8 @@ export function buildActionTools(ctx, deps = DEPS) {
             engagements: plan.engagements,
             withWords: plan.withText,
             truncated: plan.truncated,
+            // Fixed kind names and counts only, so no fence is needed.
+            unread: plan.unread,
             protectedCount: plan.protectedCount,
             writeCost: plan.cost,
             author: plan.author
@@ -757,18 +1026,19 @@ export function buildActionTools(ctx, deps = DEPS) {
 
     triage_plan: tool({
       description:
-        'Read what each account on a plan actually wrote on the post (its reply or quote) and label it hostile, arguing or neutral. Anything the first reader or the judge thinks is hostile is read again by a stronger model, whose label is kept. Labels only; adds nobody. Reads up to 240 accounts per call and reports how many are left; call again to continue. With recheck: true, two stronger models re-read the posts already labelled hostile (for plans triaged before the second wave existed) and a label changes only where both disagree with it; nobody is added or removed either way.',
+        'Read what each account on a plan actually wrote on the post (its reply or quote) and label it hostile, arguing or neutral. Anything the first reader or the judge thinks is hostile is read again by a stronger model, whose label is kept. Labels only; adds nobody. Reads up to 240 accounts per call and reports how many are left; call again to continue. With recheck: true, two stronger models re-read the posts already labelled hostile (for plans triaged before the second wave existed) and a label changes only where both disagree with it; nobody is added or removed either way. If failed is above zero and labelled is 0, the reads are failing: tell dame the error and do not call again.',
       inputSchema: z.object({
         code: z.string().describe('the plan code'),
         recheck: z.boolean().optional(),
       }),
-      execute: async ({ code, recheck = false }) => {
+      execute: async ({ code, recheck = false }, { abortSignal } = {}) => {
         try {
           const plan = await findOrFail(code);
           if (recheck) {
             const out = await deps.recheckTriage(plan, {
               generate: ctx.generate,
               log: ctx.log,
+              signal: abortSignal,
             });
             return {
               code,
@@ -784,14 +1054,17 @@ export function buildActionTools(ctx, deps = DEPS) {
             generate: ctx.generate,
             model: ctx.triageModel || ctx.model,
             log: ctx.log,
+            signal: abortSignal,
           });
           return {
             code,
             labelled: out.labelled,
+            failed: out.failed ?? 0,
+            ...(out.error ? { error: out.error } : {}),
             remaining: out.remaining,
             counts: out.counts,
             notYetAdded: out.pending,
-            noWords: out.noText,
+            noWords: out.noText + (out.wordless ?? 0),
             deletedPosts: out.gone,
             total: out.total,
             ...(out.secondWave ? { secondReader: out.secondWave } : {}),
@@ -876,7 +1149,9 @@ export function buildActionTools(ctx, deps = DEPS) {
             approvedAt: p.approved_at,
             approvedBands: p.approved_bands,
             approvedWho: p.totals?.approved_who ?? null,
-            note: noteText(p.note),
+            // The words that asked for a plan are dame's, and a read-only
+            // guest sees what was done but not why she asked for it.
+            ...(ctx.canWrite ? { note: noteText(p.note) } : {}),
           }));
         } catch (err) {
           return failed(err);
@@ -907,7 +1182,7 @@ export function buildActionTools(ctx, deps = DEPS) {
               via: r.approved_via,
               code: r.code,
               undone: Boolean(r.undone_at),
-              note: noteText(r.plan?.note),
+              ...(ctx.canWrite ? { note: noteText(r.plan?.note) } : {}),
             })),
             ...(actor ? { record: whyLink(actor) } : {}),
           };
@@ -972,16 +1247,23 @@ export function buildActionTools(ctx, deps = DEPS) {
           .describe('put it to dame as a question instead of doing it'),
       }),
       execute: async ({ accounts, reason, ask_first: askFirst = false }) => {
-        const infos = await Promise.all(accounts.map((a) => accountInfo(a)));
+        // Anything that is not an account is refused before the check, so
+        // free text from the model never reaches a write or a question.
+        const { actors, error } = commandActors(accounts);
+        if (error) return { error };
+        const infos = await Promise.all(actors.map((a) => accountInfo(a)));
         const adding = verb === 'list_add';
         const stopped = await gate(
           actionText(adding ? 'add' : 'remove', {
             accounts: infos.map((i) => i.phrase),
           }),
           {
-            pointedAt: infos.every((i) => i.source !== 'none'),
-            commands: accounts.map(
-              (a) => `list ${adding ? 'add' : 'remove'} ${asCommandActor(a)}`,
+            pointedAt: infos.every((i) => i.fromDame),
+            // By DID, so a thumbs-up up to 30 minutes later writes the
+            // account that was described, not whoever holds the handle by then.
+            commands: actors.map(
+              (a, n) =>
+                `list ${adding ? 'add' : 'remove'} ${infos[n].did || a}`,
             ),
             describe: adding
               ? `add ${someNames(infos.map((i) => i.label))} to the list`
@@ -991,7 +1273,7 @@ export function buildActionTools(ctx, deps = DEPS) {
         );
         if (stopped) return stopped;
         const results = [];
-        for (const account of accounts) {
+        for (const account of actors) {
           try {
             const out = await deps.applyCommand(ctx.writeAgent, verb, account, {
               raw: noteFor(ctx.raw, reason),
@@ -1014,8 +1296,7 @@ export function buildActionTools(ctx, deps = DEPS) {
   tools.remove_from_list = named('list_remove');
 
   tools.approve_plan = tool({
-    description:
-      'Add a plan\'s accounts to the list. Give exactly one of: bands (e.g. ["UNKNOWN"]), label (a triage label, e.g. "hostile"), or accounts (handles or DIDs that are in the plan). who limits a band approval to the accounts that engaged that way ("likers" adds only the likers of a scan of everyone); with who and no bands, every band but PROTECTED. PROTECTED is never added. At most 500 per call; the result says how many are left.',
+    description: `Add a plan's accounts to the list. Give exactly one of: bands (e.g. ["UNKNOWN"]), label (a triage label, e.g. "hostile"), or accounts (up to ${MAX_NAMED} handles or DIDs that are in the plan). who limits a band approval to the accounts that engaged that way ("likers" adds only the likers of a scan of everyone); with who and no bands, every band but PROTECTED. PROTECTED is never added, and a label approval holds anyone CONNECTED or NOTABLE for dame. At most 500 per call; the result says how many are left.`,
     inputSchema: z.object({
       code: z.string(),
       bands: z.array(z.enum(BANDS)).optional(),
@@ -1024,7 +1305,7 @@ export function buildActionTools(ctx, deps = DEPS) {
         .optional()
         .describe('only the accounts that engaged this way'),
       label: z.enum(LABELS).optional(),
-      accounts: z.array(z.string()).optional(),
+      accounts: z.array(z.string()).max(MAX_NAMED).optional(),
       ask_first: z
         .boolean()
         .optional()
@@ -1044,6 +1325,8 @@ export function buildActionTools(ctx, deps = DEPS) {
       if (given.length !== 1) {
         return { error: 'Give exactly one of bands, label or accounts.' };
       }
+      const { actors, error } = commandActors(accounts ?? []);
+      if (error) return { error };
       // "the likers" is a claim about what they did, not who they are: every
       // band but PROTECTED, as the card's "likers" means.
       if (who && !bands?.length) {
@@ -1052,13 +1335,26 @@ export function buildActionTools(ctx, deps = DEPS) {
       const kinds = who ? [who] : null;
       try {
         const plan = await findOrFail(code);
-        const where = planInfo(plan);
-        const named = accounts?.length
-          ? await Promise.all(accounts.map((a) => accountInfo(a, plan)))
+        const where = await planInfo(plan);
+        const named = actors.length
+          ? await Promise.all(actors.map((a) => accountInfo(a, plan)))
           : null;
+        // A label approval covers what was labelled by now, so the count the
+        // check reads and what a thumbs-up later adds are the same accounts.
+        const asOf = label && !named ? new Date().toISOString() : null;
+        // A label approval leaves out anyone close to dame: nobody has read
+        // their words, so they are held for a thumbs-up instead.
+        const labelBands = label
+          ? BANDS.filter((b) => !HELD_BANDS.includes(b))
+          : bands;
         const count = named
           ? named.length
-          : await deps.countDecisions(plan, { bands, label, kinds });
+          : await deps.countDecisions(plan, {
+              bands: labelBands,
+              label,
+              kinds,
+              ...(asOf ? { asOf } : {}),
+            });
         const action = named
           ? actionText('approve-names', {
               plan: where.phrase,
@@ -1076,14 +1372,20 @@ export function buildActionTools(ctx, deps = DEPS) {
         const stopped = await gate(
           action,
           {
+            // inPlan is null when the plan could not be read: not offered.
             pointedAt:
               where.pointedAt &&
-              (!named || named.every((i) => i.inPlan !== 'not in this plan')),
+              (!named ||
+                named.every(
+                  (i) => i.inPlan && i.inPlan !== 'not in this plan',
+                )),
+            // By DID, so a thumbs-up up to 30 minutes later adds the accounts
+            // that were described, not whoever holds the handles by then.
             commands: [
               named
-                ? `approve ${which} ${accounts.map(asCommandActor).join(' ')}`
+                ? `approve ${which} ${named.map((i, n) => i.did || actors[n]).join(' ')}`
                 : label
-                  ? `approve ${which} ${label}`
+                  ? `approve ${which} ${label} asof=${asOf}`
                   : approveCommand(which, bands, kinds),
             ],
             describe: named
@@ -1095,30 +1397,75 @@ export function buildActionTools(ctx, deps = DEPS) {
           { askFirst },
         );
         if (stopped) return stopped;
-        const out = accounts?.length
-          ? await deps.applyPlanToActors(ctx.writeAgent, plan, accounts, {
+        // Past the batch cap the rest goes on by itself, in this conversation,
+        // but only where something runs it on a timer (the droplet). Without
+        // one (the Vercel fallback) the result says how to continue, as the
+        // classic path does.
+        const carryOn = Boolean(ctx.carryOn && ctx.convoId);
+        const out = named
+          ? await deps.applyPlanToActors(ctx.writeAgent, plan, actors, {
               by: 'agent',
             })
           : label
             ? await deps.applyPlanToTriage(ctx.writeAgent, plan, label, {
                 by: 'agent',
+                asOf,
+                skipBands: HELD_BANDS,
+                carryOn,
               })
             : await deps.applyPlan(ctx.writeAgent, plan, bands, {
                 by: 'agent',
+                carryOn,
                 ...(kinds ? { kinds } : {}),
               });
-        if (out.added) {
+        if (carryOn && !named && out.ok && out.remaining > 0 && out.again) {
+          await deps.continueLater({
+            planId: plan.id,
+            convoId: ctx.convoId,
+            command: out.again,
+            added:
+              (out.added ?? 0) + (out.recorded ?? 0) - (out.unstamped ?? 0),
+            rateLimited: Boolean(out.rateLimited),
+          });
+        }
+        // A batch an earlier approval sent and this one only recorded is
+        // still a change to the record, so it is said like an add.
+        if (out.added || out.recorded) {
           record(
-            `approved ${code} ${accounts ? 'by name' : label || [...bands, ...(kinds || [])].join(',')} (${out.added} added)`,
+            `approved ${which} ${named ? 'by name' : label || [...bands, ...(kinds || [])].join(',')} (${out.added ?? 0} added${out.recorded ? `, ${out.recorded} recorded` : ''})`,
           );
         }
-        const whoUrl = out.added ? planLink(code, { state: 'added' }) : null;
+        const held = label
+          ? await deps.countDecisions(plan, {
+              label,
+              bands: CLOSE_BANDS,
+              asOf,
+            })
+          : 0;
+        if (held && where.pointedAt && ctx.pending) {
+          ctx.pending.push({
+            commands: [
+              `approve ${which} ${label} ${CLOSE_BANDS.join(',')} asof=${asOf}`,
+            ],
+            describe: `add the ${held} close to you read as ${label} from plan ${which}`,
+          });
+        }
+        const whoUrl =
+          out.added || out.recorded
+            ? planLink(which, { state: 'added' })
+            : null;
         return {
           ok: out.ok,
           added: out.added ?? 0,
+          recorded: out.recorded ?? 0,
           remaining: out.remaining ?? 0,
           failed: out.failed ?? 0,
-          result: out.message,
+          held,
+          result:
+            out.message +
+            (held
+              ? ` Held ${held} close to dame (connected or notable)${where.pointedAt && ctx.pending ? ', put to dame as a question' : ''}.`
+              : ''),
           ...(whoUrl ? { whoWasAdded: whoUrl } : {}),
         };
       } catch (err) {
@@ -1134,9 +1481,17 @@ export function buildActionTools(ctx, deps = DEPS) {
     execute: async ({ code }) => {
       try {
         const plan = await findOrFail(code);
-        await deps.cancelPlan(plan);
-        record(`cancelled ${code}`);
-        return { ok: true, result: `Cancelled ${code}. Nothing was added.` };
+        // The result says how many of its adds are still on the list, and
+        // whether an auto watch is still adding to it: a cancel stops neither.
+        const out = await deps.cancelPlan(plan);
+        const which = shortCode(plan.id);
+        record(`cancelled ${which}`);
+        return {
+          ok: true,
+          live: out?.live ?? 0,
+          watching: out?.watching ?? 0,
+          result: out?.message || `Cancelled ${which}.`,
+        };
       } catch (err) {
         return failed(err);
       }
@@ -1145,7 +1500,7 @@ export function buildActionTools(ctx, deps = DEPS) {
 
   tools.undo = tool({
     description:
-      "Take a plan's additions back off the list. With no code, undoes the most recent plan or single add that put someone on the list. The record is kept and marked undone. Up to 1,000 per call.",
+      "Take a plan's additions back off the list. With no code, undoes the newest change to the list when that change was an add; after an unblock it undoes nothing. The record is kept and marked undone. Up to 1,000 per call.",
     inputSchema: z.object({
       code: z.string().optional(),
       ask_first: z
@@ -1155,7 +1510,17 @@ export function buildActionTools(ctx, deps = DEPS) {
     }),
     execute: async ({ code, ask_first: askFirst = false }) => {
       try {
-        const plan = code ? await findOrFail(code) : await deps.lastActedPlan();
+        // A bare undo means the newest change. When that took someone off,
+        // there is nothing to reverse, and reaching past it to an older add
+        // would take off a batch nobody named.
+        const last = code ? null : await deps.lastChange();
+        const plan = code ? await findOrFail(code) : last?.plan;
+        if (!plan && last?.removed) {
+          return {
+            ok: true,
+            result: `The last change took ${last.removed.did} off the list. Undo only takes people off, so nothing was undone.`,
+          };
+        }
         if (!plan) return { ok: true, result: 'Nothing to undo.' };
         const live = await deps.countDecisions(plan, { state: 'live' });
         if (!live) {
@@ -1164,7 +1529,7 @@ export function buildActionTools(ctx, deps = DEPS) {
             result: 'Nothing from that plan is still on the list.',
           };
         }
-        const where = planInfo(plan, code ? [] : ['latest']);
+        const where = await planInfo(plan, code ? [] : ['latest']);
         const stopped = await gate(
           actionText('undo', {
             // With no code the plan IS the latest change, and saying so is
@@ -1207,23 +1572,31 @@ export function buildActionTools(ctx, deps = DEPS) {
       hours: z.number().int().min(1).max(168).optional(),
       block_hostile: z.boolean().optional(),
     }),
-    execute: async ({ post, hours = 24, block_hostile: auto = false }) => {
+    execute: async (
+      { post, hours = 24, block_hostile: auto = false },
+      { abortSignal } = {},
+    ) => {
       if (!ctx.convoId) {
         return { error: 'a watch needs a conversation to report to' };
       }
       try {
-        const rkey = String(post).split('/').pop();
-        const fromDame = postRefs(ctx.said).some((r) => r.rkey === rkey);
-        const pointedAt =
-          fromDame ||
-          mentioned(ctx.earlier, [rkey]) ||
-          mentioned(ctx.convoText, [rkey]);
+        // Resolved once, so the check, the question put to dame and the watch
+        // itself all name the same post, by DID.
+        const { uri, collection } = await deps.resolveTarget(post);
+        if (collection !== 'app.bsky.feed.post') {
+          return { error: 'I watch posts, and that is not a post.' };
+        }
         if (auto) {
+          // Named by where it came from, never by the model's argument, so
+          // the check reads only words code wrote, and just "a post" when
+          // code cannot tell.
+          const place = await postPlace(uri);
+          const which = WATCHED[place] ?? 'a post';
           const stopped = await gate(
-            `Watch ${fromDame ? 'the post dame attached' : `the post ${post}`} for ${hours} hours, and add the accounts two models read as hostile in its new quotes and replies as they arrive (CONNECTED and NOTABLE held for dame).`,
+            `Watch ${which} for ${hours} hours, and add the accounts two models read as hostile in its new quotes and replies as they arrive (CONNECTED and NOTABLE held for dame).`,
             {
-              pointedAt,
-              commands: [`watch ${post} ${hours}h auto`],
+              pointedAt: place === 'attached' || place === 'ownerPost',
+              commands: [`watch ${uri} ${hours}h auto`],
               describe: `watch it for ${hours}h and block the hostile ones as they come`,
             },
           );
@@ -1231,9 +1604,10 @@ export function buildActionTools(ctx, deps = DEPS) {
         }
         const out = await deps.startWatch({
           convoId: ctx.convoId,
-          target: post,
+          target: uri,
           hours,
           auto,
+          signal: abortSignal,
         });
         record(
           `${out.extended ? 'extended the watch on' : 'started watching'} a post for ${hours}h${auto ? ', blocking the hostile ones' : ''}`,
@@ -1246,7 +1620,13 @@ export function buildActionTools(ctx, deps = DEPS) {
           until: out.watch.until,
           blockingHostile: auto,
           engagedSoFar: out.plan?.total ?? null,
-          code: out.plan?.code ?? null,
+          // The watch's plan, which holds what it adds: undo and cancel take
+          // this code. An extended watch hands back the plan's row, which
+          // has an id and no code.
+          code:
+            out.code ??
+            out.plan?.code ??
+            (out.plan?.id ? shortCode(out.plan.id) : null),
           postUrl,
         };
       } catch (err) {
@@ -1324,6 +1704,36 @@ function stepNote(step, modelMs, toolMs) {
 }
 
 /**
+ * The same tools, each call waiting for the one before it to finish. The SDK
+ * runs the calls of one step side by side, and calls that read and then mark
+ * the same rows (two approvals of a plan, two triages of it) would each read
+ * them before either marked them, and do the work twice.
+ */
+function oneAtATime(tools) {
+  let queue = Promise.resolve();
+  const out = {};
+  for (const [name, t] of Object.entries(tools)) {
+    if (typeof t?.execute !== 'function') {
+      out[name] = t;
+      continue;
+    }
+    out[name] = {
+      ...t,
+      execute: (input, options) => {
+        const run = queue.then(() => {
+          // A call queued behind one the deadline stopped does not start.
+          options?.abortSignal?.throwIfAborted();
+          return t.execute(input, options);
+        });
+        queue = run.catch(() => {});
+        return run;
+      },
+    };
+  }
+  return out;
+}
+
+/**
  * One model, one pass over the message. `operate` decides how many of these a
  * message gets and on which model.
  */
@@ -1356,13 +1766,19 @@ async function runTurn({
   priorPlans = [],
   notes = '',
   convoId = null,
+  carryOn = false,
 }) {
   // The per-call watchdog (see OPERATOR_CALL_TIMEOUT_MS). Model time is
   // measured from these hooks too, so the trace can say which part was slow.
+  // Tokens are added up here as each call comes back: a turn that stalls or
+  // fails returns no result, and the provider billed those calls all the same.
   const stall = new AbortController();
   let watchdog = null;
   let callAt = 0;
   let modelMs = 0;
+  const spent = { inputTokens: 0, outputTokens: 0 };
+  const spentSoFar = () =>
+    spent.inputTokens || spent.outputTokens ? { ...spent } : null;
   const trace = [];
   const callStarted = () => {
     callAt = Date.now();
@@ -1374,9 +1790,11 @@ async function runTurn({
       );
     }
   };
-  const callEnded = () => {
+  const callEnded = (call) => {
     clearTimeout(watchdog);
     modelMs = Date.now() - callAt;
+    spent.inputTokens += call?.usage?.inputTokens ?? 0;
+    spent.outputTokens += call?.usage?.outputTokens ?? 0;
   };
 
   const ctx = {
@@ -1398,12 +1816,20 @@ async function runTurn({
     earlier:
       [...history].reverse().find((h) => h.role === 'assistant')?.content ?? '',
     convoText: history.map((h) => h.content).join('\n'),
+    // Only the asker's own turns: a name here is one they wrote themselves.
+    ownerText: history
+      .filter((h) => h.role === 'user')
+      .map((h) => h.content)
+      .join('\n'),
     checkWrites,
     checks: [],
     usages: [],
     stage,
     handoff: null,
     convoId,
+    // Whether a capped approval may carry on by itself: only a caller that
+    // runs continuations on a timer (the droplet) says so.
+    carryOn,
     // Questions put to dame this turn, each a set of classic commands that a
     // thumbs-up runs. See gate() in buildActionTools.
     pending: [],
@@ -1412,11 +1838,11 @@ async function runTurn({
   // Same layering as the analyst: anything merged in from outside sits UNDER
   // this codebase's tools, so a remote server publishing an `add_to_list`
   // cannot replace the one that carries the veto.
-  const tools = {
+  const tools = oneAtATime({
     ...extraTools,
     ...buildTools(io, { reviewRows }),
     ...buildActionTools(ctx, deps),
-  };
+  });
 
   const done = (extra) => ({
     model,
@@ -1463,11 +1889,28 @@ async function runTurn({
       ...(reasoning ? { reasoning } : {}),
       ...withFallback(model),
     });
+    const steps = result.steps?.length ?? trace.length;
+    const last = result.steps?.at(-1);
+    // hasToolCall matches on the name alone, so a hand_off whose arguments
+    // failed validation stopped the loop without running. It is a hand-off
+    // all the same.
+    if (stage === 'first' && !ctx.handoff) {
+      const call = last?.toolCalls?.find((c) => c.toolName === 'hand_off');
+      if (call) {
+        ctx.handoff = String(call.input?.reason || 'handed off').slice(0, 200);
+      }
+    }
+    // A last step that still called tools is one the step cap stopped before
+    // the model read what those calls returned. Its text was written before
+    // them and can claim a write that was refused, so it is dropped: the turn
+    // reads as unanswered, which steps up or sends the code-built fallback.
+    const cutOff = !ctx.handoff && (last?.toolCalls?.length ?? 0) > 0;
     return done({
       ok: true,
-      text: (result.text || '').trim(),
-      steps: result.steps?.length ?? trace.length,
-      usage: result.usage ?? null,
+      text: cutOff ? '' : (result.text || '').trim(),
+      steps,
+      outOfSteps: steps >= maxSteps,
+      usage: result.usage ?? spentSoFar(),
       pulses: pulseCallsIn(result.steps),
     });
   } catch (error) {
@@ -1484,7 +1927,7 @@ async function runTurn({
       error: stalled ? stall.signal.reason : error,
       stalled,
       steps: trace.length - 1,
-      usage: null,
+      usage: spentSoFar(),
       pulses: [],
     });
   } finally {
@@ -1535,6 +1978,10 @@ export async function operate({
   checkWrites = true,
   notes = '',
   convoId = null,
+  // True only from a caller that runs continuations on a timer (the
+  // droplet): a capped approval then carries on by itself. The Vercel
+  // fallback leaves it false, and the result says how to continue instead.
+  carryOn = false,
 }) {
   const base = {
     generate,
@@ -1560,6 +2007,7 @@ export async function operate({
     checkWrites,
     notes,
     convoId,
+    carryOn,
   };
   const usageOf = (turn, kind) =>
     turn.usage
@@ -1610,7 +2058,7 @@ export async function operate({
     // footer used to say so regardless, about a turn that stopped after
     // three. If it acted, the second wave is told exactly what, and every
     // write it makes is checked again on its own.
-    const outOfSteps = first.steps >= maxSteps;
+    const outOfSteps = first.outOfSteps ?? first.steps >= maxSteps;
     if (first.actions.length) {
       reason = outOfSteps
         ? 'the first model ran out of steps partway through'
@@ -1642,7 +2090,10 @@ export async function operate({
     model: escalation,
     callTimeoutMs: escalationCallTimeoutMs,
     stage: 'second',
-    reason,
+    // A hand-off reason is the first model's own words, written in a turn
+    // that read strangers' posts, so it is fenced like anything else read
+    // from them. The other reasons are code's.
+    reason: first.handoff ? untrusted('hand-off', first.handoff) : reason,
     prior: first.actions,
     priorPlans: first.plans,
   });
@@ -1676,7 +2127,8 @@ export async function operate({
  *
  * Built from the actions list rather than left to the model, because the case
  * this covers is the one where the model is not available to ask: it timed
- * out, the gateway failed, or the step budget ran out mid-loop.
+ * out, the gateway failed, the step budget ran out mid-loop, or it stopped
+ * with nothing to say. Only the second of the last two is blamed on steps.
  */
 export function fallbackText(reply) {
   const did = reply.actions?.length
@@ -1691,5 +2143,7 @@ export function fallbackText(reply) {
         : `That failed: ${why.slice(0, 200)}`) + did
     );
   }
-  return `I ran out of steps before finishing.${did}`;
+  return reply.outOfSteps
+    ? `I ran out of steps before finishing.${did}`
+    : `I stopped without an answer.${did}`;
 }
