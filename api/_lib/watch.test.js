@@ -24,8 +24,16 @@ vi.mock('./modDb.js', () => ({
   }),
 }));
 
-const { digestFor, ownPostAlerts, alertText, watchesText } =
-  await import('./watch.js');
+const {
+  digestFor,
+  digestSent,
+  expiredWatches,
+  endWatch,
+  ownPostAlerts,
+  alertSent,
+  alertText,
+  watchesText,
+} = await import('./watch.js');
 
 const HOUR = 3_600_000;
 const URI = 'at://did:plc:gq4fo3u6tqzzdkjlwzpb23tj/app.bsky.feed.post/3abc';
@@ -55,8 +63,12 @@ describe('the hourly digest', () => {
       '(8h left): 12 new quotes and replies since the last update, 3 read as hostile.',
     );
     expect(out.pending).toEqual(['approve 1c2d3e4f hostile']);
+    // Nothing is recorded until it has gone, so a failed send keeps its news.
+    expect(db.watch[0].stats.newSinceDigest).toBe(12);
+    await digestSent(w, { now: 2 * HOUR });
     // Counters reset, so the next digest is about the next hour.
     expect(db.watch[0].stats.newSinceDigest).toBe(0);
+    expect(db.watch[0].last_digest_at).toBe(new Date(2 * HOUR).toISOString());
   });
 
   it('says who was added on an auto watch, and what was held', async () => {
@@ -84,6 +96,18 @@ describe('the hourly digest', () => {
       last_digest_at: new Date(1.5 * HOUR).toISOString(),
     });
     expect(await digestFor(recent, { now: 2 * HOUR })).toBe(null);
+  });
+
+  it('closes an expired watch only when asked to', async () => {
+    db.watch.push(
+      watch({ id: 'old', until: new Date(HOUR).toISOString() }),
+      watch({ id: 'live' }),
+    );
+    const expired = await expiredWatches({ now: 2 * HOUR });
+    expect(expired.map((w) => w.id)).toEqual(['old']);
+    expect(db.watch[0].stopped_at).toBeUndefined();
+    await endWatch(expired[0], { now: 2 * HOUR });
+    expect(db.watch[0].stopped_at).toBe(new Date(2 * HOUR).toISOString());
   });
 
   it('lists what is being watched', () => {
@@ -123,6 +147,11 @@ describe("alerts on dame's own posts", () => {
       now: 1000 + 40 * 60_000,
     });
     expect(alerts).toEqual([{ uri: URI, growth: 22, count: 25 }]);
+    // Offered again until it is recorded as sent.
+    expect(
+      await ownPostAlerts({ fetchImpl: feed(26), now: 1000 + 45 * 60_000 }),
+    ).toEqual([{ uri: URI, growth: 23, count: 26 }]);
+    await alertSent(alerts[0], { now: 1000 + 45 * 60_000 });
     // Not again for six hours.
     expect(
       await ownPostAlerts({ fetchImpl: feed(60), now: 1000 + 50 * 60_000 }),

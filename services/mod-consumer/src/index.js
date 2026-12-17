@@ -3,7 +3,9 @@
 // Two loops feeding one answering path:
 //
 //   1. Jetstream — dame's own app.bsky.feed.post creates, filtered at the
-//      transport to her DID. Sub-second. Answers in the public thread.
+//      transport to her DID. Sub-second. Answers in the public thread. The
+//      same subscription carries her new follows and list items, which are
+//      protected at once (ownerGraph.js) and need no queue.
 //   2. chat.bsky.convo.getLog on a 2s poll — the ONLY option for DMs. There is
 //      no push: the three protocol subscriptions are subscribeRepos,
 //      subscribeLabels and chat.bsky.moderation.subscribeModEvents (private,
@@ -23,6 +25,7 @@
 
 import { generateText } from 'ai';
 
+import { ME_DID } from '../../../src/config.js';
 import { classify } from '../../../src/lib/moderation/trigger.js';
 import {
   answer,
@@ -50,6 +53,7 @@ import { config, assertConfig } from './config.js';
 import { logger } from './logger.js';
 import { loadState, setCursor, hasAnswered, markAnswered } from './state.js';
 import { connectJetstream } from './jetstream.js';
+import { ownerGraphHandler, OWNER_GRAPH_COLLECTIONS } from './ownerGraph.js';
 import { replyInThread } from './publicReply.js';
 import { maybeRunDrift, ownerConvo } from './drift.js';
 import { tickWatches, tickAlerts } from './watching.js';
@@ -167,6 +171,34 @@ const reconnector = createReconnector({
   log: (level, msg, fields) => logger[level](msg, fields),
 });
 
+/** The reconnector's schedule (session.js), for the first connect. */
+const BOOT_FIRST_WAIT_MS = 30_000;
+const BOOT_MAX_WAIT_MS = 15 * 60_000;
+
+/**
+ * The first connect, retried in this process after any failure. Exiting would
+ * hand the retry to systemd, which restarts in 10 seconds, and with a revoked
+ * app password every restart spends a createSession, which is capped at 30 per
+ * 5 minutes and 300 a day.
+ */
+async function connectAtBoot() {
+  for (let failures = 1; ; failures += 1) {
+    try {
+      return await connect();
+    } catch (err) {
+      const waitMs = Math.min(
+        BOOT_MAX_WAIT_MS,
+        BOOT_FIRST_WAIT_MS * 2 ** (failures - 1),
+      );
+      logger.error('Could not log in as the moderator; trying again', {
+        err: String(err?.message || err),
+        retryInS: Math.round(waitMs / 1000),
+      });
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 // --- one job at a time -------------------------------------------------------
 let chain = Promise.resolve();
 let pending = 0;
@@ -189,9 +221,11 @@ function enqueue(label, job) {
         pending -= 1;
       }
     })
-    .catch(() => {
-      pending -= 1;
-    });
+    // The count is already settled in `finally`. Taking one off here as well,
+    // when the catch block itself threw, sent it below zero, and then quiet()
+    // was never true again and drift, watches and alerts stopped for good.
+    // This only keeps one bad job from breaking the chain for every job after.
+    .catch(() => {});
   return chain;
 }
 
@@ -423,6 +457,7 @@ function scheduleWatching() {
           agent,
           reference,
           model,
+          everyMs: config.watchEveryMs,
           log: (msg, fields) => logger.info(msg, fields),
         }),
       );
@@ -466,7 +501,7 @@ async function start() {
   assertConfig();
   loadState();
 
-  const session = await connect();
+  const session = await connectAtBoot();
   logger.info('Moderator session ready', {
     did: botDid,
     handle: agent.session?.handle,
@@ -496,10 +531,44 @@ async function start() {
     );
   }
 
-  scheduleDmPoll();
-  scheduleDrift();
-  scheduleWatching();
-  stream = connectJetstream({ onEvent });
+  // A dry run never posts or DMs. The DM loop, the re-score, watches and
+  // alerts all send DMs, so they stay off; public mentions are still read and
+  // answered into the log (publicReply.js).
+  if (config.dryRun) {
+    logger.info('DRY_RUN: DMs, the re-score, watches and alerts are off');
+  } else {
+    scheduleDmPoll();
+    scheduleDrift();
+    scheduleWatching();
+  }
+
+  const protect = ownerGraphHandler({
+    ownerDid: ME_DID,
+    // The held reference has the old protected set; the next use reloads it.
+    // The write path's veto reads the table itself, so it needs nothing.
+    onProtect: () => {
+      cached = null;
+    },
+    log: (msg, fields) => logger.info(msg, fields),
+  });
+  stream = connectJetstream({
+    // The roster, whose posts may be answered, and dame, whose follows and
+    // curation lists PROTECTED is built from (the snapshot reads ME_DID).
+    // classify() checks the author again, so adding ME_DID here when it is
+    // not on the roster answers nothing new.
+    dids: [...new Set([...config.roster.all, ME_DID])],
+    collections: ['app.bsky.feed.post', ...OWNER_GRAPH_COLLECTIONS],
+    // Started first, so a public trigger that throws cannot stop it.
+    onEvent: (event) => {
+      const protecting = protect(event).catch((err) =>
+        logger.error('Could not protect a new follow or list member', {
+          err: String(err?.message || err),
+        }),
+      );
+      onEvent(event);
+      return protecting;
+    },
+  });
 
   if (config.statsIntervalMs > 0) {
     statsTimer = setInterval(logStats, config.statsIntervalMs);

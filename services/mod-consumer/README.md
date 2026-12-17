@@ -34,6 +34,14 @@ picking a baseline to diff against it **skips audits that scored nothing**: an
 empty audit shadowing a real one is how a stale review queue survives a week
 looking healthy.
 
+The brief is recorded before it is sent, and its audit is marked finished only
+once it has gone. A send that fails is retried at the next check without a
+second re-score, and until then the hub's queue keeps showing the previous
+audit. A member that has become PROTECTED is named first, whatever band it was
+in; an account with no earlier audit is compared with the band it was added
+under. Times more than five minutes in the future are moved back at each check,
+so a clock that once ran fast cannot hold off the next run.
+
 ### Why the Jetstream subscription is filtered to the roster
 
 Jetstream filters by `wantedCollections` and `wantedDids` only, and `wantedDids`
@@ -55,6 +63,17 @@ The author is checked **again** in `classify()`, because the subscription filter
 is a bandwidth decision made by the transport and the author check is a rule. A
 dropped query parameter or a widened subscription during debugging would
 otherwise turn the rule off with nothing to notice it.
+
+### dame's new follows and list members
+
+The same subscription carries dame's follows, list items and list definitions
+(`ownerGraph.js`). A new follow, or a new member of a curation list that
+protects (the snapshot's rule, `readCurationMembers` in `precompute.js`), is
+written to `mod.protected` at once with source `live`, so the write path's veto
+covers it before the next snapshot. A row that is already there is left alone,
+and removals wait for the snapshot. When the list rule cannot be read a new list
+member is left for the snapshot rather than guessed at, because most list items
+in dame's repo are written by the graph-lists cron.
 
 ### Why DMs can never come over Jetstream
 
@@ -146,7 +165,9 @@ This service has **no dependencies of its own**, on purpose. WebSocket is built
 into Node 22 so `ws` is unnecessary; systemd's `EnvironmentFile` reads `.env` so
 `dotenv` is too.
 
-Try it dry first — classifies and logs, never posts or DMs:
+Try it dry first. A dry run reads mentions and logs the answers, never posts
+or DMs, and runs no DM poll, re-score, watches or alerts. New follows are still
+protected, since that only writes the table:
 
 ```bash
 cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node22/bin/node src/index.js
@@ -164,6 +185,10 @@ cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node
 - **`MOD_IDENTIFIER` is a DID.** `botAgent` verifies the session DID against it,
   which catches an identifier and an app password from two different accounts
   before anything is written to the wrong repo.
+- **Settings are checked at boot.** On/off settings take true/false, 1/0,
+  yes/no or on/off. Anything else, or a number that does not parse or is below
+  its minimum, stops the consumer with a list of what is wrong instead of
+  quietly reaching a timer.
 - **Sessions are resumed, not re-established.** `createSession` is capped at
   300/day. A long-lived process makes this easy — one login at boot, refreshes
   thereafter — but only because it goes through `botAgent`.

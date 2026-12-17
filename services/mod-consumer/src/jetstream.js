@@ -13,105 +13,49 @@
 // that widens the rule without widening the subscription looks exactly like an
 // allowlist that does not work, with nothing in the log to say why.
 //
+// The same subscription carries dame's own follows and list items
+// (ownerGraph.js). The two filters are ANDed, so asking for those collections
+// also brings the roster's follows and list items, which ownerGraph.js ignores
+// and classify() rejects as the wrong collection.
+//
 // It does mean the socket is idle almost all the time, which is why config
 // carries a forced reconnect interval: with no traffic, a dead connection and a
 // quiet one look identical, and the difference would otherwise be discovered by
-// dame asking a question into the void.
-//
-// Uses Node 22's built-in WebSocket rather than `ws`. That is the whole reason
-// this service has no dependencies of its own.
+// dame asking a question into the void. The recycling lives in socket.js.
 
 import { config } from './config.js';
-import { logger } from './logger.js';
 import { getCursor } from './state.js';
+import { connectSocket } from './socket.js';
 
-function buildUrl() {
+function buildUrl({ dids, collections }) {
   const params = new URLSearchParams();
-  params.append('wantedCollections', 'app.bsky.feed.post');
-  // One parameter per DID, which is how Jetstream expects a repeated filter.
+  // One parameter per value, which is how Jetstream expects a repeated filter.
   // Keep an eye on the length here if the roster ever grows: jetstream1.us-east
   // sits behind a Cloudflare edge that 414s a long URL, which is why the
   // default host is us-west.
-  for (const did of config.roster.all) params.append('wantedDids', did);
+  for (const c of collections) params.append('wantedCollections', c);
+  for (const did of dids) params.append('wantedDids', did);
   const cursor = getCursor();
   if (cursor) params.append('cursor', cursor);
   return `wss://${config.jetstreamHost}/subscribe?${params}`;
 }
 
-export function connectJetstream({ onEvent }) {
-  let ws = null;
-  let backoff = config.reconnectBaseMs;
-  let cycle = null;
-  let closedByUs = false;
-
-  function teardown() {
-    if (cycle) clearTimeout(cycle);
-    cycle = null;
-    try {
-      ws?.close();
-    } catch {
-      /* already gone */
-    }
-  }
-
-  function connect() {
-    if (closedByUs) return;
-    const url = buildUrl();
-    logger.info('Connecting to Jetstream', {
+/**
+ * @param {object} opts
+ * @param {string[]} opts.dids         whose repos to follow
+ * @param {string[]} opts.collections  which record types
+ * @param {Function} opts.onEvent      called with each parsed event
+ */
+export function connectJetstream({ dids, collections, onEvent }) {
+  return connectSocket({
+    name: 'Jetstream',
+    url: () => buildUrl({ dids, collections }),
+    onMessage: onEvent,
+    describe: () => ({
       host: config.jetstreamHost,
-      dids: config.roster.all.join(','),
+      dids: dids.join(','),
+      collections: collections.join(','),
       resumingFrom: getCursor() ?? '(live tail)',
-    });
-    ws = new WebSocket(url);
-
-    ws.addEventListener('open', () => {
-      backoff = config.reconnectBaseMs;
-      logger.info('Connected to Jetstream', { host: config.jetstreamHost });
-      // Recycle the socket periodically. Resuming from the stored cursor means
-      // a cycle loses nothing, and it is the only way to notice a connection
-      // that died without a close frame on a stream this quiet.
-      cycle = setTimeout(() => {
-        logger.debug('Cycling the Jetstream connection for liveness');
-        teardown();
-      }, config.reconnectEveryMs);
-      if (cycle.unref) cycle.unref();
-    });
-
-    ws.addEventListener('message', (ev) => {
-      let event;
-      try {
-        event = JSON.parse(
-          typeof ev.data === 'string' ? ev.data : String(ev.data),
-        );
-      } catch (err) {
-        logger.debug('Unparseable frame', { err: err.message });
-        return;
-      }
-      Promise.resolve(onEvent(event)).catch((err) =>
-        logger.error('Event handler error', { err }),
-      );
-    });
-
-    ws.addEventListener('error', (ev) => {
-      logger.warn('WebSocket error', { err: ev?.message || 'unknown' });
-    });
-
-    ws.addEventListener('close', () => {
-      if (cycle) clearTimeout(cycle);
-      cycle = null;
-      if (closedByUs) return;
-      logger.warn('Jetstream closed; reconnecting', { inMs: backoff });
-      setTimeout(connect, backoff);
-      backoff = Math.min(backoff * 2, config.reconnectMaxMs);
-    });
-  }
-
-  connect();
-
-  return {
-    close() {
-      closedByUs = true;
-      teardown();
-    },
-  };
+    }),
+  });
 }

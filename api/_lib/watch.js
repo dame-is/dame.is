@@ -254,8 +254,10 @@ export async function checkWatch(watch, deps, { now = Date.now() } = {}) {
 }
 
 /**
- * The hourly digest for a watch, or null when there is nothing to say. Also
- * resets the per-digest counters. `pending` is the classic command a 👍 runs.
+ * The hourly digest for a watch, or null when there is nothing to say.
+ * `pending` is the classic command a 👍 runs. Writes nothing: digestSent
+ * resets the counters once the digest has gone, so one that fails to send is
+ * still due on the next tick and still has its news.
  *
  * @returns {Promise<null | { text: string, pending: string[]|null, describe: string|null }>}
  */
@@ -300,19 +302,6 @@ export async function digestFor(
     pending = [`approve ${code} hostile`];
     describe = `add the ${s.held} read as hostile on the watched post (plan ${code})`;
   }
-  await update(
-    'watch',
-    { eq: { id: watch.id } },
-    {
-      last_digest_at: new Date(now).toISOString(),
-      stats: {
-        ...s,
-        newSinceDigest: 0,
-        hostileSinceDigest: 0,
-        addedSinceDigest: 0,
-      },
-    },
-  );
   return {
     text: lines.join('\n'),
     pending,
@@ -321,23 +310,40 @@ export async function digestFor(
   };
 }
 
-/** Watches whose time is up, stopped, each with a closing digest. */
-export async function endExpired({ now = Date.now() } = {}) {
+/** Record that a digest went: the next one is about what came after it. */
+export async function digestSent(watch, { now = Date.now() } = {}) {
+  const stats = {
+    ...watch.stats,
+    newSinceDigest: 0,
+    hostileSinceDigest: 0,
+    addedSinceDigest: 0,
+  };
+  const patch = { last_digest_at: new Date(now).toISOString(), stats };
+  await update('watch', { eq: { id: watch.id } }, patch);
+  Object.assign(watch, patch);
+}
+
+/**
+ * Watches whose time is up and that are not closed yet. Each is closed with
+ * endWatch once its closing digest has gone, so a digest that fails to send is
+ * tried again. liveWatches already leaves them out, so nothing reads them in
+ * between.
+ */
+export async function expiredWatches({ now = Date.now() } = {}) {
   const rows = await select('watch', {
     select: 'id,convo_id,uri,plan_id,mode,until,last_digest_at,stats',
     is: { stopped_at: 'null' },
   });
-  const ended = [];
-  for (const w of rows || []) {
-    if (Date.parse(w.until) > now) continue;
-    await update(
-      'watch',
-      { eq: { id: w.id } },
-      { stopped_at: new Date(now).toISOString() },
-    );
-    ended.push(w);
-  }
-  return ended;
+  return (rows || []).filter((w) => !(Date.parse(w.until) > now));
+}
+
+/** Close a watch whose time is up. */
+export async function endWatch(watch, { now = Date.now() } = {}) {
+  await update(
+    'watch',
+    { eq: { id: watch.id } },
+    { stopped_at: new Date(now).toISOString() },
+  );
 }
 
 // --- dame's own posts ----------------------------------------------------------
@@ -353,7 +359,9 @@ const BASELINE_MS = 60 * 60_000;
  * Each post's count is kept with when it was taken. A count at least an hour
  * old becomes the new baseline; growth past the threshold since a baseline
  * under an hour old is an alert, at most once every six hours per post, and
- * never for a post already being watched.
+ * never for a post already being watched. An alert counts as made once
+ * alertSent records it, after it has gone, so one that fails to send is
+ * offered again.
  *
  * @returns {Promise<Array<{ uri: string, growth: number, count: number }>>}
  */
@@ -411,16 +419,17 @@ export async function ownPostAlerts({
       : true;
     if (growth >= threshold && quietSince && !watched.has(p.uri)) {
       alerts.push({ uri: p.uri, growth, count });
-      writes.push({
-        uri: p.uri,
-        last_count: row.last_count,
-        last_seen_at: row.last_seen_at,
-        alerted_at: new Date(now).toISOString(),
-      });
     }
   }
   if (writes.length) await upsert('post_alert', writes).catch(() => {});
   return alerts;
+}
+
+/** Record that an alert went, so the post is not offered again for a while. */
+export async function alertSent({ uri }, { now = Date.now() } = {}) {
+  await upsert('post_alert', [
+    { uri, alerted_at: new Date(now).toISOString() },
+  ]);
 }
 
 /** The message for one alert, and what a 👍 does. */

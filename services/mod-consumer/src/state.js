@@ -18,7 +18,19 @@ const answeredPath = path.resolve(config.stateDir, config.answeredFile);
 let answered = new Set();
 let lastCursor = null;
 
+/**
+ * Write through a temporary file and a rename, so a crash mid-write leaves the
+ * old file whole. A truncated answered set reads as empty, and an empty one is
+ * exactly what lets a replay answer the same post in public twice.
+ */
+function writeAtomic(file, text) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
+
 export function loadState() {
+  fs.mkdirSync(config.stateDir, { recursive: true });
   try {
     const raw = fs.readFileSync(cursorPath, 'utf8').trim();
     if (raw) lastCursor = raw;
@@ -55,7 +67,7 @@ export function setCursor(timeUs) {
   if (timeUs == null) return;
   lastCursor = String(timeUs);
   try {
-    fs.writeFileSync(cursorPath, lastCursor);
+    writeAtomic(cursorPath, lastCursor);
   } catch (err) {
     logger.error('Could not save cursor', { err });
   }
@@ -73,7 +85,7 @@ export function markAnswered(uri) {
     answered = new Set(trimmed);
   }
   try {
-    fs.writeFileSync(answeredPath, JSON.stringify([...answered]));
+    writeAtomic(answeredPath, JSON.stringify([...answered]));
   } catch (err) {
     logger.error('Could not save the answered set', { err });
   }

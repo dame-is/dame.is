@@ -1333,6 +1333,23 @@ and a serverless time budget is what turned the precompute into a resumable stat
 machine with three bugs in it. Results are written as a normal `mod.audit`, so
 the drift run and the Audit tab share a record.
 
+Accounts that became PROTECTED are listed first, from whatever band they were
+in. An account gone from Bluesky is reported once, not every week. The brief
+is stored before it is sent, and the audit is marked finished only once the
+brief is delivered, so a failed send is tried again without re-scoring
+everyone. The hub's queue shows a drift audit from then on.
+
+## New follows are protected within seconds
+
+The snapshot that fills `mod.protected` runs hourly, so a follow made just now
+would otherwise wait for it. The droplet also listens on Jetstream to dame's
+own repo: a new follow, or a new member of a curation list that protects (the
+same rule as the snapshot), goes into `mod.protected` at once with source
+`live`. An existing row is never changed. The next snapshot takes the row over
+as `derived`, or deletes it if the follow or list place is gone. Unfollows
+still wait for the snapshot. The write path also asks the AppView who dame
+follows at the moment of writing, so the two together leave no gap.
+
 ## What writes cost
 
 Two ceilings apply and **the tighter one is usually not the one people quote**:

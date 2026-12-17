@@ -10,8 +10,57 @@ import {
   rosterFromEnv,
   parseDids,
 } from '../../../src/lib/moderation/senders.js';
+import { readFlag, badFlags } from './flags.js';
 
-const num = (v, d) => (v == null || v === '' ? d : Number(v));
+/** Number settings that did not parse, reported by assertConfig. */
+const badNumbers = [];
+
+/** The longest delay a Node timer takes. A longer one fires after 1 ms. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * A number setting, or its default when unset. A typo must not reach a timer:
+ * setInterval given NaN or 0 fires at once, over and over. `min` and `max`
+ * bound a value above 0; 0 itself is allowed unless `positive`.
+ */
+function num(
+  name,
+  fallback,
+  { positive = false, min = 0, max = Infinity, whole = false } = {},
+) {
+  const raw = process.env[name];
+  if (raw == null || String(raw).trim() === '') return fallback;
+  const n = Number(raw);
+  const inRange = n === 0 ? !positive : n >= min && n <= max;
+  if (!Number.isFinite(n) || !inRange || (whole && !Number.isInteger(n))) {
+    badNumbers.push(`${name} must be ${wanted({ positive, min, max, whole })}`);
+    return fallback;
+  }
+  return n;
+}
+
+/** What num() takes, in words. */
+function wanted({ positive, min, max, whole }) {
+  const low = min > 0 ? String(min) : positive ? null : '0';
+  const range =
+    max === Infinity
+      ? low
+        ? `, ${low} or more`
+        : ' above 0'
+      : low
+        ? ` from ${low} to ${max}`
+        : ` above 0 and at most ${max}`;
+  const kind = whole ? 'a whole number' : 'a number';
+  return `${!positive && min > 0 ? '0 (off) or ' : ''}${kind}${range}`;
+}
+
+/**
+ * A delay setting that goes to setTimeout or setInterval. `min` is set where a
+ * slip of units (seconds for milliseconds) would turn a slow loop into one that
+ * runs back to back against the network.
+ */
+const delay = (name, fallback, opts = {}) =>
+  num(name, fallback, { ...opts, max: MAX_TIMER_MS });
 
 export const config = {
   /** The account that owns the list. Always answered, always may write. */
@@ -40,8 +89,14 @@ export const config = {
    */
   jetstreamHost:
     process.env.JETSTREAM_HOST || 'jetstream2.us-west.bsky.network',
-  reconnectBaseMs: num(process.env.RECONNECT_BASE_MS, 1000),
-  reconnectMaxMs: num(process.env.RECONNECT_MAX_MS, 30_000),
+  reconnectBaseMs: delay('RECONNECT_BASE_MS', 1000, {
+    positive: true,
+    min: 100,
+  }),
+  reconnectMaxMs: delay('RECONNECT_MAX_MS', 30_000, {
+    positive: true,
+    min: 1000,
+  }),
 
   /**
    * Force a reconnect on this interval.
@@ -51,8 +106,14 @@ export const config = {
    * quietly". A dead socket would otherwise be discovered by dame asking a
    * question and getting nothing back. Reconnecting resumes from the stored
    * cursor, so a cycle costs nothing and misses nothing.
+   *
+   * The cycle starts before the handshake (socket.js), so the minimum also
+   * keeps it well above the time a connection takes to open.
    */
-  reconnectEveryMs: num(process.env.RECONNECT_EVERY_MS, 15 * 60_000),
+  reconnectEveryMs: delay('RECONNECT_EVERY_MS', 15 * 60_000, {
+    positive: true,
+    min: 60_000,
+  }),
 
   /**
    * DM poll interval.
@@ -62,7 +123,7 @@ export const config = {
    * model call is 5-20s, so going from 2s to 500ms moves felt latency by under
    * 10%. The lever for speed is the model, not the transport.
    */
-  dmPollMs: num(process.env.DM_POLL_MS, 2000),
+  dmPollMs: delay('DM_POLL_MS', 2000, { positive: true, min: 1000 }),
 
   /**
    * How long a loaded reference snapshot is reused, and how long after the last
@@ -73,14 +134,14 @@ export const config = {
    * the wrong trade; reloading it costs ~74 paged requests, which is seconds,
    * once.
    */
-  referenceTtlMs: num(process.env.REFERENCE_TTL_MS, 15 * 60_000),
-  referenceIdleMs: num(process.env.REFERENCE_IDLE_MS, 10 * 60_000),
+  referenceTtlMs: num('REFERENCE_TTL_MS', 15 * 60_000),
+  referenceIdleMs: delay('REFERENCE_IDLE_MS', 10 * 60_000),
 
   /** Where the resume point and the answered set live. */
   stateDir: process.env.STATE_DIR || process.cwd(),
   cursorFile: process.env.CURSOR_FILE || 'mod-consumer-cursor.txt',
   answeredFile: process.env.ANSWERED_FILE || 'mod-consumer-answered.json',
-  answeredKeep: num(process.env.ANSWERED_KEEP, 500),
+  answeredKeep: num('ANSWERED_KEEP', 500, { positive: true, whole: true }),
 
   /**
    * Who answers a DM by default: "classic" (typed commands, numbered menus,
@@ -93,12 +154,15 @@ export const config = {
   /** The agent's model, when it should differ from the analyst's. */
   operatorModel: process.env.MOD_OPERATOR_MODEL || null,
 
-  /** true = classify and log, never post or DM. */
-  dryRun: String(process.env.DRY_RUN || 'false').toLowerCase() === 'true',
+  /**
+   * true = classify and log, never post or DM. The DM loop, the re-score,
+   * watches and alerts all send DMs, so they stay off (index.js); a public
+   * answer is composed and logged but not posted (publicReply.js).
+   */
+  dryRun: readFlag('DRY_RUN', false),
 
   /** Answer public mentions at all. Off leaves the DM loop running alone. */
-  publicReplies:
-    String(process.env.PUBLIC_REPLIES || 'true').toLowerCase() === 'true',
+  publicReplies: readFlag('PUBLIC_REPLIES', true),
 
   /**
    * The Atmosphere MCP server, which gives the analyst the rest of the network:
@@ -106,10 +170,12 @@ export const config = {
    * Off leaves it with the gate's three tools, which still answer every scoring
    * question — just not "what have they been posting about".
    */
-  atmosphere: String(process.env.ATMOSPHERE || 'true').toLowerCase() === 'true',
+  atmosphere: readFlag('ATMOSPHERE', true),
   atmosphereUrl: process.env.ATMOSPHERE_URL || 'https://aturi.to/api/mcp',
   /** How long the tool list is reused before it is fetched again. */
-  atmosphereTtlMs: num(process.env.ATMOSPHERE_TTL_MS, 6 * 60 * 60_000),
+  atmosphereTtlMs: num('ATMOSPHERE_TTL_MS', 6 * 60 * 60_000, {
+    positive: true,
+  }),
 
   /**
    * How often to re-score the list and report what moved.
@@ -119,25 +185,27 @@ export const config = {
    * does not stop being true after the sweep, and nothing was re-checking.
    * 0 turns it off.
    */
-  driftEveryHours: num(process.env.DRIFT_EVERY_HOURS, 168),
+  driftEveryHours: num('DRIFT_EVERY_HOURS', 168),
   /** How often to ask whether a drift run is due. */
-  driftCheckMs: num(process.env.DRIFT_CHECK_MS, 60 * 60_000),
+  driftCheckMs: delay('DRIFT_CHECK_MS', 60 * 60_000, {
+    positive: true,
+    min: 60_000,
+  }),
 
   /**
    * How often watched posts are read again ("watch this"). Each read waits for
    * the DMs to have been quiet for a minute, so a burst of blocks never sits
    * behind a harvest. 0 turns watching off.
    */
-  watchEveryMs: num(process.env.MOD_WATCH_EVERY_MS, 5 * 60_000),
+  watchEveryMs: delay('MOD_WATCH_EVERY_MS', 5 * 60_000, { min: 60_000 }),
   /**
    * How often dame's own recent posts are checked for a sudden run of quotes
    * and replies, which gets a DM offering to watch it. MOD_ALERTS=off stops it;
    * MOD_ALERT_THRESHOLD (default 15 in an hour) sets what counts.
    */
-  alertEveryMs:
-    String(process.env.MOD_ALERTS || 'on').toLowerCase() === 'off'
-      ? 0
-      : num(process.env.MOD_ALERT_EVERY_MS, 10 * 60_000),
+  alertEveryMs: readFlag('MOD_ALERTS', true)
+    ? delay('MOD_ALERT_EVERY_MS', 10 * 60_000, { min: 60_000 })
+    : 0,
 
   /**
    * How long a network digest may spend reading author feeds.
@@ -149,10 +217,22 @@ export const config = {
    * it IS spent, circleWindow reports how many accounts went unread instead of
    * returning a short answer that looks complete.
    */
-  pulseBudgetMs: num(process.env.PULSE_BUDGET_MS, 45_000),
+  pulseBudgetMs: num('PULSE_BUDGET_MS', 45_000, { positive: true }),
 
-  statsIntervalMs: num(process.env.STATS_INTERVAL_MS, 30 * 60_000),
+  statsIntervalMs: delay('STATS_INTERVAL_MS', 30 * 60_000),
 };
+
+// api/_lib/operator.js and src/lib/moderation/agent.js read their deadlines
+// themselves, so they are checked here too, where a bad one stops the start
+// instead of every agent turn. A whole-turn deadline of 0 would end every turn
+// at once, while 0 turns a per-call watchdog off. All four must be whole
+// numbers: AbortSignal.timeout throws on a fraction.
+delay('MOD_OPERATOR_TIMEOUT_MS', null, { positive: true, whole: true });
+delay('MOD_OPERATOR_CALL_TIMEOUT_MS', null, { whole: true });
+delay('MOD_ESCALATION_CALL_TIMEOUT_MS', null, { whole: true });
+delay('MOD_MODEL_TIMEOUT_MS', null, { positive: true, whole: true });
+// logger.js reads LOG_JSON itself, for the same reason.
+readFlag('LOG_JSON', false);
 
 export function assertConfig() {
   const missing = [];
@@ -201,6 +281,25 @@ export function assertConfig() {
   if (config.roster.all.includes(process.env.MOD_IDENTIFIER)) {
     throw new Error(
       'the moderator account is on its own roster, so it would answer itself',
+    );
+  }
+  // normaliseMode reads anything but "agent" as classic, so a typo would
+  // quietly be the other mode.
+  const mode = String(process.env.MOD_DM_MODE ?? '')
+    .trim()
+    .toLowerCase();
+  const problems = [];
+  if (mode && mode !== 'classic' && mode !== 'agent') {
+    problems.push(
+      `MOD_DM_MODE must be classic or agent, not "${process.env.MOD_DM_MODE}"`,
+    );
+  }
+  // Every number and on/off word that did not read, at once, rather than one
+  // restart per typo.
+  problems.push(...badNumbers, ...new Set(badFlags));
+  if (problems.length) {
+    throw new Error(
+      `the configuration is not usable:\n  - ${problems.join('\n  - ')}`,
     );
   }
 }
