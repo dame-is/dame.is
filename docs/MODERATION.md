@@ -58,13 +58,13 @@ detector. Those are different jobs and it only does one.
 
 Computed in `src/lib/moderation/score.js`. Vetoes win over everything.
 
-| Band         | Rule                                                                                                       |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| `PROTECTED`  | You follow them, you are mutuals, or they are on a curation list. No automated path may ever act on these. |
-| `CONNECTED`  | ≥3 of your follows follow them, or ≥1 does and they have ≥5k followers.                                    |
-| `PERIPHERAL` | 1–2 of your follows follow them.                                                                           |
-| `NOTABLE`    | No connection, but ≥10k followers or very high activity with real reach.                                   |
-| `UNKNOWN`    | No connection, nothing notable. Most of any stranger sweep.                                                |
+| Band         | Rule                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROTECTED`  | You follow them, you are mutuals, they are on a curation list, or it is your own account or the bot's. No automated path may ever act on these. |
+| `CONNECTED`  | ≥3 of your follows follow them, or ≥1 does and they have ≥5k followers.                                                                         |
+| `PERIPHERAL` | 1–2 of your follows follow them.                                                                                                                |
+| `NOTABLE`    | No connection, but ≥10k followers or very high activity with real reach.                                                                        |
+| `UNKNOWN`    | No connection, nothing notable. Most of any stranger sweep.                                                                                     |
 
 Curation lists made by the graph-lists cron (`is.dame.graph.list`) do not count
 toward `PROTECTED` unless their definition sets `protects: true`; see
@@ -1368,7 +1368,9 @@ is why sessions are resumed rather than re-established.
   deep in their list. That is the right way to be wrong: understating sends
   someone to review, overstating waves them through.
 - **Harvests cap at 60 pages per source.** Replies and quotes on a viral post
-  are complete; the like tail is cut. The result reports `truncated`.
+  are complete; the like tail is cut. Engagement from lexicons outside
+  `app.bsky` is read from at most 10 sources, three at a time. The result
+  reports `truncated`, and `unread` names the kinds that could not be read.
 - **Bluesky post search is not used.** It rate-limits aggressively and refused
   outright during development. Mention monitoring, if built, should use Jetstream.
 - **No auto-mute.** Deliberately deferred. Everything here is decision support;

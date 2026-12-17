@@ -27,6 +27,8 @@ import {
   backlinkRows,
   flattenSources,
 } from '../constellation.js';
+import { isDid } from './target.js';
+import { mapLimit } from './limit.js';
 
 /** Constellation pages at 100; anything larger is silently clamped. */
 const PAGE = 100;
@@ -44,13 +46,35 @@ const PAGE = 100;
 const MAX_PAGES = 60;
 
 /**
+ * How many sources outside Bluesky's own kinds one harvest pages.
+ *
+ * Each source costs at least one request, and anyone can add sources to a
+ * post: one record holding the post's URI at a thousand paths is a thousand
+ * sources. Bluesky's own kinds are a handful of exact paths and are always
+ * paged; the rest are paged largest first up to this cap. A source past it is
+ * not read, and the harvest says it is not everyone.
+ */
+const MAX_OTHER_SOURCES = 10;
+
+/**
+ * Sources paged at once. Each source's pages follow a cursor and must be read
+ * in turn, so a post's likes are the long pole; reading the replies, quotes
+ * and reposts beside them rather than after takes their time off the total.
+ * Kept small, because the public instance is shared.
+ */
+const SOURCE_CONCURRENCY = 3;
+
+/**
  * Map a Constellation source onto an engagement kind.
  *
- * Bluesky's own verbs get real names; everything else keeps its NSID so an
- * unrecognised lexicon shows up as itself in the breakdown instead of being
- * bucketed into a lie. `reply.root` and `reply.parent` are deliberately
- * distinct: a direct reply is a person talking TO you and a root-only match is
- * someone further down a thread who may never have addressed you at all.
+ * Bluesky's own verbs get real names, matched on exact paths. Anything else is
+ * `other`: its collection name is chosen by whoever wrote the record, and the
+ * breakdown reaches DM replies, report templates and the agent's model
+ * unfenced. `reply.root` and `reply.parent` are deliberately distinct: a
+ * direct reply is a person talking TO you and a root-only match is someone
+ * further down a thread who may never have addressed you at all. A quote is a
+ * record embed, alone or beside media; any other path under `embed.record` is
+ * not one, so a watch reading quotes does not page it.
  */
 export function engagementKind({ collection, path }) {
   const p = path.startsWith('.') ? path.slice(1) : path;
@@ -61,10 +85,12 @@ export function engagementKind({ collection, path }) {
   if (collection === 'app.bsky.feed.post') {
     if (p === 'reply.parent.uri') return 'reply';
     if (p === 'reply.root.uri') return 'threadReply';
-    if (p.startsWith('embed.record')) return 'quote';
+    if (p === 'embed.record.uri' || p === 'embed.record.record.uri') {
+      return 'quote';
+    }
   }
   if (collection === 'app.bsky.feed.threadgate' && p === 'post') return 'gate';
-  return collection;
+  return 'other';
 }
 
 /**
@@ -98,7 +124,8 @@ export function primaryKind(engagements) {
  *
  * Returns `{ rows, truncated }`. A source that fails outright comes back empty
  * with `failed: true` rather than throwing, because one dead lexicon should not
- * cost you the likes.
+ * cost you the likes; the harvest lists it in `unread` and calls itself
+ * truncated.
  *
  * A source that fails PART WAY is truncated, not complete. It used to come
  * back as complete: one transient error on page 3 of 12 handed over a third
@@ -144,37 +171,60 @@ async function drainSource(uri, source, { signal, maxPages = MAX_PAGES } = {}) {
  *                        collection: string}>, total: number}>,
  *   totals: { participants: number, engagements: Record<string, number>, records: number },
  *   truncated: boolean,
+ *   unread: Array<{kind: string, count: number}>,
  * }>}
+ *
+ * `truncated` is true when anything was left out: a source cut at the page
+ * cap, a source that never answered, or a source past MAX_OTHER_SOURCES.
+ * `unread` names the kinds of the sources that never answered, with
+ * Constellation's count of their records: what asking again may read. A
+ * source past the cap is skipped every time, so it is not in `unread`.
  */
 export async function harvestPost(uri, opts = {}) {
   const { signal, maxPages, onProgress, only = null } = opts;
-  const raw = await getBacklinkSources(uri);
+  const raw = await getBacklinkSources(uri, { signal });
   const flat = flattenSources(raw);
   if (!flat) {
+    // A caller's abort is a timeout, not a dead index.
+    signal?.throwIfAborted();
     throw new Error(
       'Constellation did not answer. The backlink index is the only complete source for this, so there is no degraded mode worth running',
     );
   }
 
-  // Sources with nothing in them still get reported (a zero is informative:
-  // "nobody quoted this" is an answer) but are not paged.
-  const live = flat.filter(
+  // Only sources with something in them are paged: Bluesky's own kinds, then
+  // the largest of the rest, which `flat` already lists first.
+  const wanted = flat.filter(
     (s) => s.count > 0 && (!only || only.includes(engagementKind(s))),
   );
+  const known = wanted.filter((s) => engagementKind(s) !== 'other');
+  const others = wanted.filter((s) => engagementKind(s) === 'other');
+  const live = [...known, ...others.slice(0, MAX_OTHER_SOURCES)];
+  const unreadByKind = new Map();
   const sources = [];
   const byDid = new Map();
   let records = 0;
 
   let done = 0;
-  for (const src of live) {
-    const kind = engagementKind(src);
+  onProgress?.({ done, total: live.length, source: live[0]?.source ?? null });
+  // Not handed the signal: an aborted harvest returns what it had, each
+  // source cut short and marked, as reading one source after another did.
+  const drained = await mapLimit(live, SOURCE_CONCURRENCY, async (src) => {
+    const out = await drainSource(uri, src.source, { signal, maxPages });
+    done += 1;
     onProgress?.({ done, total: live.length, source: src.source });
-    const { rows, truncated, failed } = await drainSource(uri, src.source, {
-      signal,
-      maxPages,
-    });
+    return out;
+  });
+  // Folded in the order the sources were listed, so participants come out
+  // the same however the reads finished.
+  live.forEach((src, i) => {
+    const kind = engagementKind(src);
+    const { rows, truncated, failed } = drained[i];
     for (const row of rows) {
-      if (!row?.did) continue;
+      // A DID comes from whoever wrote the backlinked record, by way of the
+      // index. One that is not DID syntax is nobody to block, and kept, it
+      // would reach decision rows and filters as text someone chose.
+      if (!isDid(row?.did)) continue;
       records += 1;
       let entry = byDid.get(row.did);
       if (!entry) {
@@ -190,8 +240,10 @@ export async function harvestPost(uri, opts = {}) {
       });
     }
     sources.push({ ...src, kind, truncated, failed });
-    done += 1;
-  }
+    if (failed) {
+      unreadByKind.set(kind, (unreadByKind.get(kind) || 0) + src.count);
+    }
+  });
   onProgress?.({ done, total: live.length, source: null });
 
   const participants = [...byDid.values()].map((p) => ({
@@ -221,7 +273,11 @@ export async function harvestPost(uri, opts = {}) {
     sources,
     participants,
     totals: { participants: participants.length, engagements, records },
-    truncated: sources.some((s) => s.truncated),
+    truncated:
+      sources.some((s) => s.truncated) ||
+      unreadByKind.size > 0 ||
+      others.length > MAX_OTHER_SOURCES,
+    unread: [...unreadByKind].map(([kind, count]) => ({ kind, count })),
   };
 }
 

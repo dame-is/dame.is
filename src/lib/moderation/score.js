@@ -25,6 +25,8 @@
 // because most harmless strangers have none either.
 
 import { APPVIEW, ME_DID } from '../../config.js';
+import { fetchWithTimeout } from '../atproto.js';
+import { mapLimit, chunks, APPVIEW_CONCURRENCY } from './limit.js';
 
 /** `getRelationships` takes at most 30 `others` per call. */
 const REL_BATCH = 30;
@@ -70,6 +72,9 @@ function clamp(n, lo, hi) {
  * gating. Weights are deliberately blunt; a formula tuned to three decimal
  * places would imply a precision the underlying data does not support.
  * PROTECTED accounts are given 100 so they always sort to the top.
+ *
+ * A missing, unparseable or future createdAt counts as no tenure rather than
+ * a negative one.
  */
 export function trustScore({
   vouches = 0,
@@ -80,7 +85,7 @@ export function trustScore({
 }) {
   const vouchTerm = 55 * Math.min(1, Math.log1p(vouches) / Math.log1p(12));
   const reachTerm = 25 * Math.min(1, Math.log10(1 + followers) / 5);
-  const tenureTerm = 10 * Math.min(1, ageDays / 365);
+  const tenureTerm = 10 * clamp((Number(ageDays) || 0) / 365, 0, 1);
   const tieTerm = mutual ? 10 : followsYou ? 5 : 0;
   return clamp(Math.round(vouchTerm + reachTerm + tenureTerm + tieTerm), 0, 99);
 }
@@ -134,17 +139,60 @@ export function distanceFrom({ inCircle, vouches, inNeighbourhood }) {
   return 3;
 }
 
-async function getJson(url, fetchImpl, signal) {
-  try {
-    const res = await fetchImpl(url, {
-      headers: { Accept: 'application/json' },
-      signal,
-    });
-    return res.ok ? await res.json() : null;
-  } catch {
-    return null;
+/** Pauses before asking the AppView again: two more tries after the first. */
+const RETRY_DELAYS_MS = [1000, 3000];
+
+/**
+ * The array under `field` in an AppView answer, or a throw.
+ *
+ * A failed request is not an empty answer. Read as one, a rate limit turned
+ * every account in the batch into an unfollowed stranger with no profile:
+ * UNKNOWN in a plan, "gone" in the weekly re-score, and, for someone dame
+ * followed since the last snapshot, not PROTECTED. So a 408, a 429, a 5xx, a
+ * timeout or a dropped connection is asked again after a pause, and a request
+ * that still fails throws, so nothing is scored from it.
+ */
+async function getList(url, field, { fetchImpl, signal, delays, what }) {
+  for (let attempt = 0; ; attempt += 1) {
+    let why;
+    let retryable = true;
+    try {
+      const res = await fetchImpl(url, {
+        headers: { Accept: 'application/json' },
+        signal,
+      });
+      if (res.ok) {
+        const list = (await res.json())?.[field];
+        if (Array.isArray(list)) return list;
+        why = 'an answer with no list in it';
+      } else {
+        why = `HTTP ${res.status}`;
+        retryable =
+          res.status === 408 || res.status === 429 || res.status >= 500;
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      why = 'no answer';
+    }
+    if (!retryable || attempt >= delays.length) {
+      throw new Error(
+        `could not read ${what} from Bluesky (${why}), so nothing was scored. Try again in a minute`,
+      );
+    }
+    await new Promise((r) => setTimeout(r, delays[attempt]));
   }
 }
+
+/** The DID whose repo an at:// URI points into, or null. */
+const repoOf = (uri) =>
+  /^at:\/\/(did:[^/]+)\//.exec(String(uri ?? ''))?.[1] ?? null;
+
+/**
+ * The bot's own DID, when the caller did not pass one: the repo that holds
+ * MOD_LIST_URI. Read when scoring rather than at import, because this module
+ * is also bundled for the browser, where there is no `process`.
+ */
+const botFromEnv = () => repoOf(globalThis.process?.env?.MOD_LIST_URI);
 
 /**
  * Build a scorer over a set of precomputed reference data.
@@ -160,11 +208,18 @@ async function getJson(url, fetchImpl, signal) {
  * @param {Map<string, string>} ref.protectedSet  did -> reason ("patron", "mutual", "list:Noticing")
  * @param {Set<string>} [ref.neighbourhood]       the one-hop reach, for distance 2
  * @param {Set<string>} [ref.alreadyListed]       already on the mod list
+ * @param {Set<string>} [ref.blockers]            accounts that block you
+ * @param {string} [ref.botDid]  the moderator account, scored PROTECTED like
+ *   dame's own. Taken from MOD_LIST_URI's repo when not given.
  * @param {object} [ref.thresholds]
  */
 export function createScorer(
   ref,
-  { fetchImpl = fetch, appview = APPVIEW } = {},
+  {
+    fetchImpl = fetchWithTimeout,
+    appview = APPVIEW,
+    retryDelaysMs = RETRY_DELAYS_MS,
+  } = {},
 ) {
   const {
     vouches = new Map(),
@@ -173,23 +228,30 @@ export function createScorer(
     neighbourhood = new Set(),
     alreadyListed = new Set(),
     blockers = new Set(),
+    botDid = null,
     thresholds = DEFAULT_THRESHOLDS,
   } = ref;
 
+  /**
+   * Profiles in batches of 25, a few batches at once. One batch after another
+   * made scoring a 2,000-account scan wait on 80 round trips in a row.
+   */
   async function profiles(dids, signal) {
     const out = new Map();
-    for (let i = 0; i < dids.length; i += PROFILE_BATCH) {
-      const q = dids
-        .slice(i, i + PROFILE_BATCH)
-        .map((d) => `actors=${encodeURIComponent(d)}`)
-        .join('&');
-      const body = await getJson(
-        `${appview}/xrpc/app.bsky.actor.getProfiles?${q}`,
-        fetchImpl,
-        signal,
-      );
-      for (const p of body?.profiles || []) out.set(p.did, p);
-    }
+    await mapLimit(
+      chunks(dids, PROFILE_BATCH),
+      APPVIEW_CONCURRENCY,
+      async (batch) => {
+        const q = batch.map((d) => `actors=${encodeURIComponent(d)}`).join('&');
+        const found = await getList(
+          `${appview}/xrpc/app.bsky.actor.getProfiles?${q}`,
+          'profiles',
+          { fetchImpl, signal, delays: retryDelaysMs, what: 'profiles' },
+        );
+        for (const p of found) if (p?.did) out.set(p.did, p);
+      },
+      { signal },
+    );
     return out;
   }
 
@@ -202,22 +264,31 @@ export function createScorer(
    */
   async function relationships(dids, signal) {
     const out = new Map();
-    for (let i = 0; i < dids.length; i += REL_BATCH) {
-      const batch = dids.slice(i, i + REL_BATCH);
-      const q = batch.map((d) => `others=${encodeURIComponent(d)}`).join('&');
-      const body = await getJson(
-        `${appview}/xrpc/app.bsky.graph.getRelationships?actor=${encodeURIComponent(ME_DID)}&${q}`,
-        fetchImpl,
-        signal,
-      );
-      for (const r of body?.relationships || []) {
-        if (!r?.did) continue;
-        out.set(r.did, {
-          youFollow: Boolean(r.following),
-          followsYou: Boolean(r.followedBy),
-        });
-      }
-    }
+    await mapLimit(
+      chunks(dids, REL_BATCH),
+      APPVIEW_CONCURRENCY,
+      async (batch) => {
+        const q = batch.map((d) => `others=${encodeURIComponent(d)}`).join('&');
+        const found = await getList(
+          `${appview}/xrpc/app.bsky.graph.getRelationships?actor=${encodeURIComponent(ME_DID)}&${q}`,
+          'relationships',
+          {
+            fetchImpl,
+            signal,
+            delays: retryDelaysMs,
+            what: 'who you follow',
+          },
+        );
+        for (const r of found) {
+          if (!r?.did) continue;
+          out.set(r.did, {
+            youFollow: Boolean(r.following),
+            followsYou: Boolean(r.followedBy),
+          });
+        }
+      },
+      { signal },
+    );
     return out;
   }
 
@@ -225,10 +296,15 @@ export function createScorer(
     /**
      * Score a list of DIDs.
      *
+     * Throws when the AppView cannot be read for any batch, rather than
+     * scoring part of the list from defaults. `missing` on a result means the
+     * profiles answer came back and left that account out.
+     *
      * @returns {Promise<Map<string, object>>} did -> { band, trust, distance, ... }
      */
     async score(dids, { signal } = {}) {
       const unique = [...new Set(dids)];
+      const bot = botDid || botFromEnv();
       const [profs, rels] = await Promise.all([
         profiles(unique, signal),
         relationships(unique, signal),
@@ -239,8 +315,9 @@ export function createScorer(
         const p = profs.get(did);
         const rel = rels.get(did) || { youFollow: false, followsYou: false };
         const v = vouches.get(did) || 0;
-        const ageDays = p?.createdAt
-          ? Math.round((Date.now() - Date.parse(p.createdAt)) / 86400000)
+        const created = Date.parse(p?.createdAt ?? '');
+        const ageDays = Number.isFinite(created)
+          ? Math.round((Date.now() - created) / 86400000)
           : null;
         const followers = p?.followersCount ?? 0;
         const mutual = rel.youFollow && rel.followsYou;
@@ -248,10 +325,14 @@ export function createScorer(
         // A protected reason can come from the injected set or be implied by
         // the live relationship — you cannot have automated tooling act on
         // someone you follow, whether or not the snapshot has caught up.
+        // dame's own account and the bot's are never added either, so nothing
+        // offers to add them.
         const protectedReason =
           protectedSet.get(did) ||
           (rel.youFollow ? 'you follow them' : null) ||
-          (circle.has(did) ? 'in your circle snapshot' : null);
+          (circle.has(did) ? 'in your circle snapshot' : null) ||
+          (did === ME_DID ? 'your own account' : null) ||
+          (bot && did === bot ? 'this bot' : null);
 
         const features = {
           vouches: v,
@@ -318,6 +399,9 @@ export function summarise(harvest, scores, { excludeSelf = null } = {}) {
     uri: harvest.uri,
     harvestedAt: harvest.harvestedAt,
     truncated: harvest.truncated,
+    // Engagement kinds the harvest could not read, with how many records
+    // each held, so a reply can say what is missing as well as that it is.
+    unread: harvest.unread ?? [],
     totals: {
       ...harvest.totals,
       participants: rows.length,

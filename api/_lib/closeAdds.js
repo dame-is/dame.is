@@ -17,6 +17,18 @@ import { selectAll, upsert } from './modDb.js';
 const CHUNK = 50;
 
 /**
+ * A PostgREST `in.(...)` list with every value quoted and escaped, so a DID
+ * whose text holds a quote and a comma closes that account and no other.
+ * Bare, `did:plc:a","did:plc:b` reads as two values. The same rule as
+ * modDb.js's `{ in: [...] }` form, spelled as a string because the tests that
+ * stand in for the database read filters as strings.
+ */
+const inList = (values) =>
+  `in.(${values
+    .map((v) => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+    .join(',')})`;
+
+/**
  * Stamp every live `list_add` decision for these accounts undone.
  *
  * @param {string|string[]} dids
@@ -33,7 +45,7 @@ export async function closeAdds(dids, reason) {
       select: 'plan_id,did,band,acted_at',
       eq: { action: 'list_add' },
       where: {
-        did: `in.(${chunk.map((d) => `"${d}"`).join(',')})`,
+        did: inList(chunk),
         acted_at: 'not.is.null',
         undone_at: 'is.null',
       },
