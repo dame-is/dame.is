@@ -12,7 +12,15 @@ const decisions = [];
 // Plan ids the log was asked to write, and how many of those writes fail, as
 // a locked or full database would.
 const plans = { ids: [], failing: 0 };
+// The order of changes, as the next_acted_seq function hands it out.
+const seq = { last: 0, failing: false };
 vi.mock('./modDb.js', () => ({
+  rpc: vi.fn(async (fn) => {
+    if (fn !== 'next_acted_seq') throw new Error(`unexpected rpc ${fn}`);
+    if (seq.failing) throw new Error('mod db POST rpc/next_acted_seq failed');
+    seq.last += 1;
+    return seq.last;
+  }),
   select: vi.fn(async (table, { eq = {}, where = {}, limit } = {}) => {
     if (table === 'circle') return limit ? circle.slice(0, limit) : circle;
     if (table !== 'protected') return [];
@@ -129,6 +137,8 @@ beforeEach(() => {
   decisions.length = 0;
   plans.ids.length = 0;
   plans.failing = 0;
+  seq.last = 0;
+  seq.failing = false;
   graph.rkeysForWrite.mockReset();
   graph.noteListed.mockReset();
   graph.noteUnlisted.mockReset();
@@ -282,6 +292,25 @@ describe('one block', () => {
     expect(decisions).toEqual([
       expect.objectContaining({ plan_id: plans.ids[0], action: 'list_add' }),
     ]);
+  });
+
+  it('numbers the record in the order of changes, one number per write', async () => {
+    graph.rkeysForWrite.mockResolvedValue([]);
+    await applyCommand(agent(), 'list_add', 'x.test');
+    graph.rkeysForWrite.mockResolvedValue(['r1']);
+    await applyCommand(agent(), 'list_remove', 'y.test');
+    expect(decisions.map((r) => [r.did, r.action, r.acted_seq])).toEqual([
+      ['did:plc:xtest', 'list_add', 1],
+      ['did:plc:ytest', 'list_remove', 2],
+    ]);
+  });
+
+  it('does not record a change it could not number, and says so', async () => {
+    graph.rkeysForWrite.mockResolvedValue([]);
+    seq.failing = true;
+    const out = await applyCommand(agent(), 'list_add', 'x.test');
+    expect(out).toMatchObject({ ok: true, changed: true, logged: false });
+    expect(decisions).toEqual([]);
   });
 
   it('says why a handle could not be resolved', async () => {

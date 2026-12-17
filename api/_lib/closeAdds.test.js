@@ -31,6 +31,7 @@ vi.mock('./modDb.js', () => ({
     decisions.filter(
       (r) =>
         r.action === eq.action &&
+        (!eq.plan_id || r.plan_id === eq.plan_id) &&
         inValues(where.did).includes(r.did) &&
         r.acted_at &&
         !r.undone_at,
@@ -85,5 +86,17 @@ describe('closing adds', () => {
       undo_reason: 'unblocked',
     });
     expect(decisions[0].undone_at).toBeTruthy();
+  });
+
+  it('closes only the plan it is given, when another add still holds them', async () => {
+    decisions.push(add('did:plc:a'), {
+      ...add('did:plc:a'),
+      plan_id: 'plan-2',
+    });
+    expect(await closeAdds('did:plc:a', 'undo', { plan: 'plan-2' })).toBe(1);
+    expect(decisions.map((r) => [r.plan_id, Boolean(r.undone_at)])).toEqual([
+      ['plan-1', false],
+      ['plan-2', true],
+    ]);
   });
 });

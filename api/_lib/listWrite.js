@@ -25,7 +25,7 @@ import {
   APPVIEW_CONCURRENCY,
 } from '../../src/lib/moderation/limit.js';
 import { resolveActor } from '../../src/lib/moderation/target.js';
-import { select, upsert } from './modDb.js';
+import { rpc, select, upsert } from './modDb.js';
 import { rkeysForWrite, noteListed, noteUnlisted } from './graphFacts.js';
 import { closeAdds } from './closeAdds.js';
 
@@ -383,6 +383,23 @@ export async function applyCommand(
 }
 
 /**
+ * The next number in the order changes reached the list (`decision.acted_seq`).
+ * A bare "undo" reads the newest change by it rather than by acted_at, which a
+ * clock stepped back, or two writers whose clocks disagree, would put out of
+ * order. Handed out by a Postgres sequence, since the Vercel functions and the
+ * droplet both write, and reading the highest number and adding one would let
+ * both take the same one. Throws when it cannot be read: a change with no
+ * number would sort wrongly for a bare undo, so it is not written unnumbered.
+ */
+export async function nextActedSeq() {
+  const seq = Number(await rpc('next_acted_seq'));
+  if (!Number.isSafeInteger(seq)) {
+    throw new Error('could not number the change (next_acted_seq)');
+  }
+  return seq;
+}
+
+/**
  * Record it where "why am I on your list" is already answered.
  *
  * A command is a plan of one, approved by dame at the moment she typed it, so
@@ -397,12 +414,17 @@ export async function applyCommand(
  * It is tried twice under one plan id, so a first try that wrote the plan row
  * and not the decision leaves one plan rather than two. Returns whether it was
  * recorded, for the receipt to say so when it was not.
+ *
+ * The row is numbered in the order of changes (nextActedSeq), as a plan's
+ * batches are, so a bare undo after a typed block takes the block and one
+ * after a batch takes the batch.
  */
 async function log(did, action, raw, band, via = 'command') {
   const planId = crypto.randomUUID();
   const now = new Date().toISOString();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
+      const seq = await nextActedSeq();
       await upsert('plan', [
         {
           id: planId,
@@ -419,6 +441,7 @@ async function log(did, action, raw, band, via = 'command') {
           band: band || 'UNSCORED',
           action,
           acted_at: now,
+          acted_seq: seq,
           approved_via: via,
         },
       ]);
