@@ -1737,13 +1737,14 @@ describe('ported: checked writes', () => {
       '(created while answering this message; the plan for the post dame attached',
     );
     expect(out.waitingOnDame).toBe(true);
-    // Bounded to the labels counted, so a 👍 adds the 4 it describes and
-    // nothing a later triage labels.
-    const { asOf } = deps.countDecisions.mock.calls.at(-1)[1];
+    // Bounded to the labels and bands counted, so a 👍 adds the 4 it
+    // describes: nothing a later triage labels, and nobody close to dame.
+    const { asOf, bands } = deps.countDecisions.mock.calls.at(-1)[1];
     expect(Date.parse(asOf)).not.toBeNaN();
+    expect(bands).toEqual(['PERIPHERAL', 'UNKNOWN']);
     expect(ctx.pending).toEqual([
       {
-        commands: [`approve 3f9a2c1b hostile asof=${asOf}`],
+        commands: [`approve 3f9a2c1b hostile PERIPHERAL,UNKNOWN asof=${asOf}`],
         describe: 'add the 4 read as hostile from plan 3f9a2c1b',
       },
     ]);
@@ -1773,7 +1774,11 @@ describe('ported: checked writes', () => {
     await tools.approve_plan.execute({ code: 'aaaaaaaa', label: 'hostile' });
     expect(actionOf(deps, 1)).toContain('the plan for the post dame attached');
     expect(ctx.pending.map((p) => p.commands)).toEqual([
-      [expect.stringMatching(/^approve aaaaaaaa hostile asof=\S+$/)],
+      [
+        expect.stringMatching(
+          /^approve aaaaaaaa hostile PERIPHERAL,UNKNOWN asof=\S+$/,
+        ),
+      ],
     ]);
   });
 

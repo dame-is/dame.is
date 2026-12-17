@@ -1385,7 +1385,7 @@ export function buildActionTools(ctx, deps = DEPS) {
               named
                 ? `approve ${which} ${named.map((i, n) => i.did || actors[n]).join(' ')}`
                 : label
-                  ? `approve ${which} ${label} asof=${asOf}`
+                  ? `approve ${which} ${label} ${labelBands.join(',')} asof=${asOf}`
                   : approveCommand(which, bands, kinds),
             ],
             describe: named

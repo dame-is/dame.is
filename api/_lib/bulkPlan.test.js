@@ -175,7 +175,9 @@ const {
   approveCommand,
   approvedWho,
   stopWrites,
+  HELD_BANDS,
 } = await import('./bulkPlan.js');
+const { parseCommand } = await import('../../src/lib/moderation/command.js');
 const { update, upsert } = await import('./modDb.js');
 
 /** The bot's repo: rkey -> subject. */
@@ -1285,6 +1287,19 @@ describe('a rate limit', () => {
     expect(out.message).toBe(
       'Added 0 that a model read as hostile. Hit the write rate limit. Send "approve 1c2d3e4f hostile" again in an hour for the remaining 2.',
     );
+  });
+
+  it('keeps the bands it held back out of the command that continues a label approval', async () => {
+    db.decision = [
+      { ...scanned(PLAN_A, 'did:plc:h1', 'UNKNOWN'), triage: 'hostile' },
+      { ...scanned(PLAN_A, 'did:plc:h2', 'CONNECTED'), triage: 'hostile' },
+    ];
+    const out = await applyPlanToTriage(limited(), db.plan[0], 'hostile', {
+      skipBands: HELD_BANDS,
+    });
+    expect(out).toMatchObject({ added: 0, remaining: 1 });
+    expect(out.again).toBe('approve 1c2d3e4f hostile PERIPHERAL,UNKNOWN');
+    expect(parseCommand(out.again).bands).toEqual(['PERIPHERAL', 'UNKNOWN']);
   });
 
   it('does not count a batch it records from an earlier approval as left to add', async () => {

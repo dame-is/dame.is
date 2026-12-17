@@ -954,9 +954,16 @@ export async function applyPlanToTriage(
     };
   }
 
+  // The bands held back stay held in the command that continues this, so
+  // sending it again, or carrying it on, adds no more than this call would.
+  const kept = skipBands.length
+    ? (bands?.length ? bands : BANDS).filter(
+        (b) => b !== 'PROTECTED' && !skipBands.includes(b),
+      )
+    : bands;
   const again = [
     `approve ${shortCode(plan.id)} ${label}`,
-    ...(bands?.length ? [bands.join(',')] : []),
+    ...(kept?.length ? [kept.join(',')] : []),
     ...(asOf ? [`asof=${asOf}`] : []),
   ].join(' ');
   const slice = pending.slice(0, PER_APPROVAL);
