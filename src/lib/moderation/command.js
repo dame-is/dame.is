@@ -1264,6 +1264,7 @@ export function parseQuick(
   if (!raw) return null;
   let action = null;
   const typed = [];
+  let shortened = false;
   for (const token of raw.split(/\s+/).filter(Boolean)) {
     const word = token.toLowerCase().replace(/[^a-z]/g, '');
     if (!action && QUICK_VERBS.has(word)) {
@@ -1275,10 +1276,17 @@ export function parseQuick(
       typed.push(actor);
       continue;
     }
-    if (TRUNCATED.test(token)) continue;
+    if (TRUNCATED.test(token)) {
+      shortened = true;
+      continue;
+    }
     if (word && !QUICK_FILLER.has(word)) return null;
   }
   if (!action) return null;
+  // A shortened link stands for an account only the facets name. Beside a
+  // typed one that is two accounts, or one named twice; the agent sorts out
+  // which.
+  if (shortened && typed.length) return null;
 
   const fromFacets = [
     ...new Set([...mentions, ...links.map(parseActor).filter(Boolean)]),

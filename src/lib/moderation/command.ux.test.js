@@ -56,6 +56,13 @@ describe('the quick lane', () => {
       }),
     ).toBe(null);
     expect(parseQuick('block @a.example.social @b.example.social')).toBe(null);
+    // A typed account beside a shortened link to another: the link's account
+    // is only in the facets, and it must not be dropped.
+    expect(
+      parseQuick('block @a.example.social bsky.app/profile/b.exam...', {
+        links: ['https://bsky.app/profile/b.example.social'],
+      }),
+    ).toBe(null);
     expect(parseQuick('block @a.example.social', { embedUri: POST })).toBe(
       null,
     );
