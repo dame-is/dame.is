@@ -155,6 +155,34 @@ describe('how often a watch is read', () => {
   });
 });
 
+describe('the stream', () => {
+  it('is handed to each watch check and to the alerts', async () => {
+    const activity = { coversMs: () => 0 };
+    const w = { id: 'w1', convo_id: 'convo1', uri: 'at://p' };
+    watch.liveWatches.mockResolvedValueOnce([w]);
+    await tickWatches({
+      chat: chat(),
+      agent: {},
+      reference: async () => ({ io: { score: () => {} } }),
+      model: 'm',
+      activity,
+    });
+    expect(watch.checkWatch).toHaveBeenCalledWith(
+      w,
+      expect.objectContaining({ activity }),
+      expect.anything(),
+    );
+    await tickAlerts({
+      chat: chat(),
+      convoFor: async () => 'convo1',
+      activity,
+    });
+    expect(watch.ownPostAlerts).toHaveBeenCalledWith(
+      expect.objectContaining({ activity }),
+    );
+  });
+});
+
 describe('a send that fails', () => {
   const tick = (c) =>
     tickWatches({

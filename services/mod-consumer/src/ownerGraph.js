@@ -66,7 +66,7 @@ export function protectingLists(lists = [], definitions = []) {
 }
 
 /**
- * Read dame's lists and list definitions from her PDS and apply the rule.
+ * Read dame's lists and list definitions from dame's PDS and apply the rule.
  * Throws when either cannot be read in full: a partial reading would say a
  * generated list protects, or a curation list does not.
  */

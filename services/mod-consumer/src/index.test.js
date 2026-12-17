@@ -19,17 +19,34 @@ const h = vi.hoisted(() => ({
   logins: 0,
   loginFailures: 0,
   dmFailures: [],
+  carryFailures: [],
+  dmArgs: [],
   stream: null,
+  dust: null,
   writes: [],
 }));
 
 vi.mock('../../../api/_lib/dmLoop.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  runDmPass: async () => {
+  runDmPass: async (opts) => {
     h.events.push('dm');
+    h.dmArgs.push(opts);
     const failure = h.dmFailures.shift();
     if (failure) throw failure();
     return { answered: 0 };
+  },
+  runContinuation: async () => {
+    h.events.push('continue');
+    const failure = h.carryFailures.shift();
+    if (failure) throw failure;
+    return null;
+  },
+}));
+
+vi.mock('../../../api/_lib/bulkPlan.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  stopWrites: () => {
+    h.events.push('stopWrites');
   },
 }));
 
@@ -103,6 +120,14 @@ vi.mock('./jetstream.js', () => ({
   },
 }));
 
+vi.mock('./spacedust.js', () => ({
+  connectSpacedust: (opts) => {
+    h.events.push('spacedust');
+    h.dust = opts;
+    return { close() {}, refresh() {} };
+  },
+}));
+
 // Placeholders: nothing here reaches a real service.
 const ENV = {
   SUPABASE_URL: 'https://db.invalid',
@@ -149,7 +174,10 @@ beforeEach(() => {
     logins: 0,
     loginFailures: 0,
     dmFailures: [],
+    carryFailures: [],
+    dmArgs: [],
     stream: null,
+    dust: null,
     writes: [],
   });
   vi.resetModules();
@@ -305,5 +333,71 @@ describe('the Jetstream subscription', () => {
       },
     });
     expect(h.writes.map((w) => w.table)).toContain('protected');
+  });
+});
+
+describe('a big approval', () => {
+  it('carries on by itself rather than asking for "continue"', async () => {
+    await boot();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(h.dmArgs[0]).toMatchObject({ carryOn: true });
+  });
+
+  it('is looked at every 15 seconds, between DMs', async () => {
+    await boot();
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(h.events).not.toContain('continue');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(h.events).toContain('continue');
+  });
+
+  it('is not carried on in a dry run', async () => {
+    await boot({ DRY_RUN: 'true' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.events).not.toContain('continue');
+  });
+
+  it('is looked at again ten minutes after a look that failed', async () => {
+    // As it would be with no continuation table yet: one failure in the
+    // journal every ten minutes, not four a minute.
+    h.carryFailures.push(new Error('relation "mod.continuation" not found'));
+    await boot();
+    await vi.advanceTimersByTimeAsync(15_000);
+    const looks = () => h.events.filter((e) => e === 'continue').length;
+    expect(looks()).toBe(1);
+    await vi.advanceTimersByTimeAsync(9 * 60_000);
+    expect(looks()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(looks()).toBe(2);
+  });
+
+  it('starts no new batch once the droplet is shutting down', async () => {
+    await boot();
+    const [stop] = process
+      .listeners('SIGTERM')
+      .filter((fn) => !listenersBefore.SIGTERM.has(fn));
+    stop();
+    expect(h.events).toContain('stopWrites');
+    const looked = h.events.filter((e) => e === 'continue').length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.events.filter((e) => e === 'continue').length).toBe(looked);
+  });
+});
+
+describe('the Spacedust stream', () => {
+  it("asks for links to dame's posts, and the watched posts of others", async () => {
+    await boot();
+    expect(h.dust.subjectDids).toEqual([ME_DID]);
+    expect(h.dust.subjects()).toEqual([]);
+  });
+
+  it('is off with MOD_STREAM=false', async () => {
+    await boot({ MOD_STREAM: 'false' });
+    expect(h.events).not.toContain('spacedust');
+  });
+
+  it('is off in a dry run, since only watches and alerts read it', async () => {
+    await boot({ DRY_RUN: 'true' });
+    expect(h.events).not.toContain('spacedust');
   });
 });

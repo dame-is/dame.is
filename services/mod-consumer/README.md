@@ -16,7 +16,11 @@ out of `src/lib/moderation/agent.js`, and the DM pass is the same module
 | Drift  | a timer, `DRIFT_EVERY_HOURS`      | weekly     | a DM, if anything moved |
 
 All three go through one work queue, so a drift run scoring 8,500 accounts
-cannot arrive in the middle of answering a DM.
+cannot arrive in the middle of answering a DM. So do watched posts, alerts on
+dame's own posts, and the next batch of an approval too big for one message,
+which is looked for every 15 seconds while nothing else is queued. On SIGTERM
+or SIGINT no new batch starts (`stopWrites`), and an approval being carried on
+picks up from `mod.continuation` after the restart.
 
 ### Why drift runs here and not on a cron
 
@@ -74,6 +78,35 @@ covers it before the next snapshot. A row that is already there is left alone,
 and removals wait for the snapshot. When the list rule cannot be read a new list
 member is left for the snapshot rather than guessed at, because most list items
 in dame's repo are written by the graph-lists cron.
+
+### Spacedust: replies and quotes aimed at dame
+
+Jetstream can follow dame's own repo but not what other people write about
+dame's posts. [Spacedust](https://spacedust.microcosm.blue), microcosm's filtered link
+firehose, filters by a link's **subject**, so one socket asking for dame's DID
+gets every reply and quote of dame's posts as it happens (`spacedust.js`). A
+watched post of someone else's is asked for by its URI, and the socket
+reconnects when the set of watched posts changes.
+
+What arrives is a link (who wrote what kind of record, pointing at which post),
+held in memory as a six-hour window of at most 50,000 interactions
+(`ownerActivity.js`). Two things read it:
+
+- the alert on one of dame's posts taking off, which counts the last hour from
+  memory every two minutes instead of polling the AppView every ten;
+- watches, which skip their Constellation read when nothing new has arrived on
+  the post since the last one, with a full read at least every 30 minutes.
+
+There is no cursor, so the stream is a signal rather than the record. The
+window counts from when the socket opened, holds through the quarter-hourly
+liveness reconnect, and starts again after a gap longer than 30 seconds. Until
+it covers the last hour, alerts poll the AppView as before, and a watch on a
+post the stream was not yet asking about reads it in full. `MOD_STREAM=false`
+turns it off and both go back to polling.
+
+This tells microcosm.blue which account the bot follows (dame's DID) and which
+posts are being watched. Constellation, also microcosm's, already sees every
+post a scan or a watch reads.
 
 ### Why DMs can never come over Jetstream
 
@@ -166,8 +199,9 @@ into Node 22 so `ws` is unnecessary; systemd's `EnvironmentFile` reads `.env` so
 `dotenv` is too.
 
 Try it dry first. A dry run reads mentions and logs the answers, never posts
-or DMs, and runs no DM poll, re-score, watches or alerts. New follows are still
-protected, since that only writes the table:
+or DMs, and runs no DM poll, carried-on approvals, re-score, watches, alerts or
+Spacedust stream. New follows are still protected, since that only writes the
+table:
 
 ```bash
 cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node22/bin/node src/index.js

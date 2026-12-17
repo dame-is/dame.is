@@ -3,8 +3,8 @@
 // Two loops feeding one answering path:
 //
 //   1. Jetstream — dame's own app.bsky.feed.post creates, filtered at the
-//      transport to her DID. Sub-second. Answers in the public thread. The
-//      same subscription carries her new follows and list items, which are
+//      transport to dame's DID. Sub-second. Answers in the public thread. The
+//      same subscription carries dame's new follows and list items, which are
 //      protected at once (ownerGraph.js) and need no queue.
 //   2. chat.bsky.convo.getLog on a 2s poll — the ONLY option for DMs. There is
 //      no push: the three protocol subscriptions are subscribeRepos,
@@ -17,6 +17,10 @@
 // Both call `answer()` from src/lib/moderation/agent.js. The DM pass is the
 // same module api/mod-agent.js runs, so the droplet and the fallback cannot
 // drift apart.
+//
+// Also Spacedust (spacedust.js): replies and quotes aimed at dame's posts and
+// at watched posts, held in memory (ownerActivity.js) for the alerts and
+// watches to read. Nothing is written or answered from it directly.
 //
 // ONE JOB AT A TIME. Every answer is a 5-20s model call that holds a ~73k-row
 // reference in memory, and this box has 512 MB with three other services on it.
@@ -40,7 +44,9 @@ import {
 } from '../../../src/lib/moderation/mcp.js';
 import { loadReference, makeIo } from '../../../api/_lib/reference.js';
 import { loadAgentConfig } from '../../../api/_lib/agentConfig.js';
-import { runDmPass } from '../../../api/_lib/dmLoop.js';
+import { runDmPass, runContinuation } from '../../../api/_lib/dmLoop.js';
+import { stopWrites } from '../../../api/_lib/bulkPlan.js';
+import { watchedUris } from '../../../api/_lib/watch.js';
 import {
   JUDGE_MODEL,
   CHECK_MODEL,
@@ -53,6 +59,8 @@ import { config, assertConfig } from './config.js';
 import { logger } from './logger.js';
 import { loadState, setCursor, hasAnswered, markAnswered } from './state.js';
 import { connectJetstream } from './jetstream.js';
+import { connectSpacedust } from './spacedust.js';
+import { createActivity } from './ownerActivity.js';
 import { ownerGraphHandler, OWNER_GRAPH_COLLECTIONS } from './ownerGraph.js';
 import { replyInThread } from './publicReply.js';
 import { maybeRunDrift, ownerConvo } from './drift.js';
@@ -389,6 +397,9 @@ async function pollDms() {
     // Bursts of quiet blocks are summarised once they go quiet, which only a
     // process that keeps polling can wait for.
     persistent: true,
+    // An approval past its cap goes on by itself (scheduleContinuations)
+    // rather than asking for "continue".
+    carryOn: true,
     log: (msg, fields) => logger.info(msg, fields),
   });
   if (res.answered) {
@@ -407,6 +418,41 @@ function scheduleDmPoll() {
     enqueue('dm', pollDms);
   }, config.dmPollMs);
   if (dmTimer.unref) dmTimer.unref();
+}
+
+// --- approvals carrying on by themselves -------------------------------------
+let carryTimer = null;
+/** How often to look for the next batch of a big approval. */
+const CARRY_EVERY_MS = 15_000;
+/**
+ * How long to leave it after a look that failed, so a database that cannot
+ * answer (or has no continuation table yet) is one line in the journal every
+ * ten minutes rather than four a minute.
+ */
+const CARRY_AFTER_FAILURE_MS = 10 * 60_000;
+let carryPausedUntil = 0;
+
+/**
+ * One batch at a time, and only with nothing else queued, so DMs come first.
+ * Not held for a quiet minute: dame asked for this and is waiting on it.
+ */
+function scheduleContinuations() {
+  carryTimer = setInterval(() => {
+    if (pending > 0 || shuttingDown || Date.now() < carryPausedUntil) return;
+    enqueue('continue', async () => {
+      try {
+        await runContinuation({
+          chat,
+          writeAgent: agent,
+          log: (msg, fields) => logger.info(msg, fields),
+        });
+      } catch (err) {
+        carryPausedUntil = Date.now() + CARRY_AFTER_FAILURE_MS;
+        throw err;
+      }
+    });
+  }, CARRY_EVERY_MS);
+  if (carryTimer.unref) carryTimer.unref();
 }
 
 // --- the slow jobs wait for a quiet minute ------------------------------------
@@ -451,6 +497,8 @@ function scheduleWatching() {
   if (config.watchEveryMs > 0) {
     watchTimer = setInterval(() => {
       if (!quiet()) return;
+      // A watch started or ended changes which posts the stream asks for, so
+      // it is told once the watches have been read.
       enqueue('watch', () =>
         tickWatches({
           chat,
@@ -459,7 +507,8 @@ function scheduleWatching() {
           model,
           everyMs: config.watchEveryMs,
           log: (msg, fields) => logger.info(msg, fields),
-        }),
+          activity,
+        }).finally(() => dust?.refresh()),
       );
     }, config.watchEveryMs);
     if (watchTimer.unref) watchTimer.unref();
@@ -472,6 +521,7 @@ function scheduleWatching() {
           chat,
           convoFor: () => ownerConvo(chat),
           log: (msg, fields) => logger.info(msg, fields),
+          activity,
         }),
       );
     }, config.alertEveryMs);
@@ -484,6 +534,7 @@ function logStats() {
   logger.info('stats', {
     ...stats,
     reference: cached ? 'held' : 'released',
+    ...(activity ? { streamed: activity.size() } : {}),
     queued: pending,
     rss_mb: (process.memoryUsage().rss / 1048576).toFixed(1),
     heap_mb: (process.memoryUsage().heapUsed / 1048576).toFixed(1),
@@ -494,6 +545,9 @@ function logStats() {
 let stream = null;
 let statsTimer = null;
 let shuttingDown = false;
+/** The Spacedust connection, and what it has heard, while the stream is on. */
+let dust = null;
+let activity = null;
 
 async function start() {
   // Inside start(), not at module scope, so a missing environment variable is
@@ -531,13 +585,29 @@ async function start() {
     );
   }
 
-  // A dry run never posts or DMs. The DM loop, the re-score, watches and
-  // alerts all send DMs, so they stay off; public mentions are still read and
-  // answered into the log (publicReply.js).
+  // A dry run never posts or DMs. The DM loop, carrying approvals on, the
+  // re-score, watches and alerts all send DMs or write to the list, so they
+  // stay off, and so does the stream only watches and alerts read. Public
+  // mentions are still read and answered into the log (publicReply.js).
   if (config.dryRun) {
-    logger.info('DRY_RUN: DMs, the re-score, watches and alerts are off');
+    logger.info(
+      'DRY_RUN: DMs, carrying approvals on, the re-score, watches, alerts and the Spacedust stream are off',
+    );
   } else {
+    if (config.stream) {
+      activity = createActivity({ coveredFromStart: false, ownerDid: ME_DID });
+      dust = connectSpacedust({
+        subjectDids: [ME_DID],
+        subjects: watchedUris,
+        onLink: (msg) => activity.record(msg),
+        // No replay: what was said while the socket was down is not known, so
+        // the tracker counts its window from when the stream came back.
+        onOpen: (subjects) => activity.opened(subjects),
+        onDown: () => activity.closed(),
+      });
+    }
     scheduleDmPoll();
+    scheduleContinuations();
     scheduleDrift();
     scheduleWatching();
   }
@@ -600,6 +670,7 @@ async function start() {
     escalation: ESCALATION_MODEL,
     watchEveryMs: config.watchEveryMs,
     alertEveryMs: config.alertEveryMs,
+    stream: dust ? config.spacedustHost : 'off',
     logLevel: logger.level,
   });
 }
@@ -607,13 +678,18 @@ async function start() {
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  // No new approval batch starts; one already sent can finish and be
+  // recorded within the wait below.
+  stopWrites();
   logger.info('Shutting down', { signal });
   if (dmTimer) clearInterval(dmTimer);
+  if (carryTimer) clearInterval(carryTimer);
   if (driftTimer) clearInterval(driftTimer);
   if (watchTimer) clearInterval(watchTimer);
   if (alertTimer) clearInterval(alertTimer);
   if (statsTimer) clearInterval(statsTimer);
   stream?.close();
+  dust?.close();
   // Let an in-flight answer finish rather than killing it mid-thread and
   // leaving half a reply posted. systemd gives 60s (TimeoutStopSec).
   await Promise.race([chain, new Promise((r) => setTimeout(r, 45_000))]);

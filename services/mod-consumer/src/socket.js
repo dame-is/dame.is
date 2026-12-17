@@ -1,9 +1,12 @@
-// A WebSocket that reconnects on its own, for the Jetstream subscription.
+// A WebSocket that reconnects on its own, for the subscriptions the droplet
+// keeps open: Jetstream (dame's and the roster's own repos) and Spacedust
+// (links pointing at dame).
 //
-// The socket is idle most of the time, and with no traffic a dead connection
-// looks like a quiet one. So it is recycled on a timer (config
-// reconnectEveryMs) as well as on 'close', and each new connection asks for its
-// URL afresh, so it resumes from the latest stored cursor.
+// Both are idle most of the time, and with no traffic a dead connection looks
+// like a quiet one. So the socket is recycled on a timer (config
+// reconnectEveryMs) as well as on 'close', and each new connection asks for
+// its URL afresh, so Jetstream resumes from the latest stored cursor and
+// Spacedust asks for the posts being watched now.
 //
 // Uses Node 22's built-in WebSocket, so a subscription needs no dependency.
 
@@ -16,9 +19,21 @@ import { logger } from './logger.js';
  * @param {() => string} opts.url            asked on every (re)connect
  * @param {(msg: object) => any} opts.onMessage  each parsed frame
  * @param {() => object} [opts.describe]     log fields for a connect
- * @returns {{ close(): void }}
+ * @param {() => any} [opts.onOpen]          each time a connection opens
+ * @param {() => any} [opts.onDown]          each time one stops: closed by
+ *   the server, recycled for liveness, or replaced
+ * @returns {{ close(): void, reconnect(): void }}
+ *   `reconnect` drops the connection and opens a new one at once, for a
+ *   caller whose filter has changed.
  */
-export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
+export function connectSocket({
+  name,
+  url,
+  onMessage,
+  describe = () => ({}),
+  onOpen = () => {},
+  onDown = () => {},
+}) {
   let ws = null;
   let backoff = config.reconnectBaseMs;
   let cycle = null;
@@ -26,6 +41,14 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
   let closedByUs = false;
   /** Marks the live socket retired, so its late events are ignored. */
   let retireCurrent = () => {};
+
+  function down() {
+    try {
+      onDown();
+    } catch (err) {
+      logger.error('Down handler error', { stream: name, err });
+    }
+  }
 
   function teardown() {
     if (cycle) clearTimeout(cycle);
@@ -77,6 +100,7 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
     // clear the next socket's timer or pass on a stale event.
     let retired = false;
     retireCurrent = () => {
+      if (!retired) down();
       retired = true;
     };
 
@@ -85,6 +109,7 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
     cycle = setTimeout(() => {
       if (retired) return;
       retired = true;
+      down();
       logger.debug(`Cycling the ${name} connection for liveness`);
       teardown();
       retry();
@@ -95,6 +120,11 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
       if (retired) return;
       backoff = config.reconnectBaseMs;
       logger.info(`Connected to ${name}`);
+      try {
+        onOpen();
+      } catch (err) {
+        logger.error('Open handler error', { stream: name, err });
+      }
     });
 
     sock.addEventListener('message', (ev) => {
@@ -127,6 +157,7 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
     sock.addEventListener('close', () => {
       if (retired) return;
       retired = true;
+      down();
       if (cycle) clearTimeout(cycle);
       cycle = null;
       if (closedByUs) return;
@@ -143,6 +174,15 @@ export function connectSocket({ name, url, onMessage, describe = () => ({}) }) {
       if (retryTimer) clearTimeout(retryTimer);
       retireCurrent();
       teardown();
+    },
+    reconnect() {
+      if (closedByUs) return;
+      retireCurrent();
+      teardown();
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = null;
+      backoff = config.reconnectBaseMs;
+      connect();
     },
   };
 }

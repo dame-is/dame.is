@@ -112,6 +112,7 @@ describe('on/off settings', () => {
     'PUBLIC_REPLIES',
     'ATMOSPHERE',
     'MOD_ALERTS',
+    'MOD_STREAM',
     'LOG_JSON',
   ])(
     'take true/false, 1/0, yes/no and on/off for %s, and refuse anything else',
@@ -133,10 +134,29 @@ describe('on/off settings', () => {
 
   it('keep MOD_ALERTS=on and =off meaning what they always did', async () => {
     expect((await load({ MOD_ALERTS: 'on' })).config.alertEveryMs).toBe(
-      10 * 60_000,
+      2 * 60_000,
     );
     expect((await load({ MOD_ALERTS: 'off' })).config.alertEveryMs).toBe(0);
-    expect((await load({})).config.alertEveryMs).toBe(10 * 60_000);
+  });
+});
+
+describe('the Spacedust stream', () => {
+  it('is on by default, and alerts read it every two minutes', async () => {
+    const { config } = await load({});
+    expect(config.stream).toBe(true);
+    expect(config.spacedustHost).toBe('spacedust.microcosm.blue');
+    expect(config.alertEveryMs).toBe(2 * 60_000);
+  });
+
+  it('turned off, leaves alerts polling the AppView every ten minutes', async () => {
+    const { config } = await load({ MOD_STREAM: 'false' });
+    expect(config.stream).toBe(false);
+    expect(config.alertEveryMs).toBe(10 * 60_000);
+  });
+
+  it('leaves an interval that was set as it was', async () => {
+    const { config } = await load({ MOD_ALERT_EVERY_MS: '300000' });
+    expect(config.alertEveryMs).toBe(300_000);
   });
 });
 

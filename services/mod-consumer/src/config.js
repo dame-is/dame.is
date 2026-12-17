@@ -62,6 +62,9 @@ function wanted({ positive, min, max, whole }) {
 const delay = (name, fallback, opts = {}) =>
   num(name, fallback, { ...opts, max: MAX_TIMER_MS });
 
+/** Read once, since the alert interval's default depends on it too. */
+const streamOn = readFlag('MOD_STREAM', true);
+
 export const config = {
   /** The account that owns the list. Always answered, always may write. */
   ownerDid: process.env.MOD_OWNER_DID || ME_DID,
@@ -97,6 +100,16 @@ export const config = {
     positive: true,
     min: 1000,
   }),
+
+  /**
+   * Spacedust (spacedust.js): replies and quotes aimed at dame's posts, and at
+   * any post being watched, as they happen. Lets the alert on a post taking
+   * off read memory instead of the AppView, and a watch skip a Constellation
+   * read when nothing new arrived. MOD_STREAM=false turns it off, and both go
+   * back to polling.
+   */
+  stream: streamOn,
+  spacedustHost: process.env.SPACEDUST_HOST || 'spacedust.microcosm.blue',
 
   /**
    * Force a reconnect on this interval.
@@ -202,9 +215,15 @@ export const config = {
    * How often dame's own recent posts are checked for a sudden run of quotes
    * and replies, which gets a DM offering to watch it. MOD_ALERTS=off stops it;
    * MOD_ALERT_THRESHOLD (default 15 in an hour) sets what counts.
+   *
+   * With the stream on, a check reads memory rather than the AppView, so it
+   * runs every two minutes instead of ten; the AppView is polled only while
+   * the stream has not covered the last hour.
    */
   alertEveryMs: readFlag('MOD_ALERTS', true)
-    ? delay('MOD_ALERT_EVERY_MS', 10 * 60_000, { min: 60_000 })
+    ? delay('MOD_ALERT_EVERY_MS', streamOn ? 2 * 60_000 : 10 * 60_000, {
+        min: 60_000,
+      })
     : 0,
 
   /**
