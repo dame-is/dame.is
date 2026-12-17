@@ -27,6 +27,7 @@ import { embed, embedMany, rerank, gateway } from 'ai';
 import { ME_DID } from '../../src/config.js';
 import { resolvePds } from '../../src/lib/atproto.js';
 import { SOURCES, chunk, getJson, mapLimit, oneLine } from './searchSources.js';
+import { authHeaders, serviceKey } from './modDb.js';
 
 export const EMBED_MODEL = 'openai/text-embedding-3-small';
 const EMBED_OPTIONS = { openai: { dimensions: 1024 } };
@@ -55,8 +56,8 @@ const DEFAULT_RERANK_CAP = 500;
 
 function dbConfig() {
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set');
+  const key = serviceKey();
+  if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SECRET_KEY (or the legacy SUPABASE_SERVICE_ROLE_KEY) must be set');
   return { url: url.replace(/\/$/, ''), key };
 }
 
@@ -65,8 +66,7 @@ export async function rpc(fn, args = {}) {
   const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: 'POST',
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders(key),
       'Content-Type': 'application/json',
       'Content-Profile': 'public',
     },

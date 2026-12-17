@@ -18,7 +18,7 @@ import { ME_DID } from '../src/config.js';
 import { resolveTarget, TargetError } from '../src/lib/moderation/target.js';
 import { harvestPost } from '../src/lib/moderation/harvest.js';
 import { createScorer, summarise } from '../src/lib/moderation/score.js';
-import { upsert } from './_lib/modDb.js';
+import { authHeaders, serviceKey, upsert } from './_lib/modDb.js';
 import { loadReference } from './_lib/reference.js';
 import { authorize } from './_lib/serviceAuth.js';
 
@@ -73,13 +73,11 @@ async function persist(target, harvest, summary, thresholds) {
 /** POST one row and get it back — PostgREST needs `return=representation`. */
 async function upsertReturning(table, row) {
   const url = process.env.SUPABASE_URL.replace(/\/$/, '');
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+  const key = serviceKey();
   const res = await fetch(`${url}/rest/v1/${table}`, {
     method: 'POST',
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders(key),
       'Content-Type': 'application/json',
       'Content-Profile': 'mod',
       Prefer: 'return=representation',

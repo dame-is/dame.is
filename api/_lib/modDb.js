@@ -20,13 +20,34 @@
 
 const SCHEMA = 'mod';
 
+/**
+ * The server key: Supabase's newer secret key (sb_secret_...) when it's set,
+ * otherwise the legacy service-role JWT under either of its old names.
+ */
+export function serviceKey() {
+  return (
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY
+  );
+}
+
+/**
+ * Auth headers for PostgREST. The newer keys aren't JWTs and go in `apikey`
+ * only; a legacy key is a JWT and goes in `Authorization` too.
+ */
+export function authHeaders(key) {
+  return key.startsWith('eyJ')
+    ? { apikey: key, Authorization: `Bearer ${key}` }
+    : { apikey: key };
+}
+
 function config() {
   const url = process.env.SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+  const key = serviceKey();
   if (!url || !key) {
     throw new Error(
-      'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set to reach the mod schema',
+      'SUPABASE_URL and SUPABASE_SECRET_KEY (or the legacy SUPABASE_SERVICE_ROLE_KEY) must be set to reach the mod schema',
     );
   }
   return { url: url.replace(/\/$/, ''), key };
@@ -37,8 +58,7 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
   const res = await fetch(`${url}/rest/v1/${path}`, {
     method,
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders(key),
       'Content-Type': 'application/json',
       // Accept-Profile selects the schema for reads, Content-Profile for
       // writes. Sending the wrong one for the verb silently targets `public`.
@@ -133,8 +153,7 @@ export async function selectAll(table, opts = {}) {
     const from = page * pageSize;
     const res = await fetch(`${url}/rest/v1/${table}?${q}`, {
       headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
+        ...authHeaders(key),
         'Accept-Profile': SCHEMA,
         'Range-Unit': 'items',
         Range: `${from}-${from + pageSize - 1}`,
@@ -225,8 +244,7 @@ export async function count(table, opts = {}) {
   const res = await fetch(`${url}/rest/v1/${table}?${q}`, {
     method: 'HEAD',
     headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
+      ...authHeaders(key),
       'Accept-Profile': SCHEMA,
       Prefer: 'count=exact',
     },
