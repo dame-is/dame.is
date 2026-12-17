@@ -324,9 +324,10 @@ export async function gatherSignals({
 
   const excluded = new Set([ME_DID]);
   // Accounts on the moderation list never go on a managed list. If the list
-  // could not be read that is said, not assumed empty.
+  // could not be read that is said, not assumed empty. `listed` maps each DID
+  // to its listitem rkeys, so it is the keys that are DIDs.
   const modListed = facts?.listed || null;
-  if (modListed) for (const did of modListed) excluded.add(did);
+  if (modListed) for (const did of modListed.keys()) excluded.add(did);
 
   const value = {
     gatheredAt: new Date().toISOString(),
@@ -649,6 +650,13 @@ export async function syncAll({ only = null, budgetMs = 40_000 } = {}) {
       }
       try {
         if (!def.listUri) throw new Error('no Bluesky list attached');
+        // Without the snapshot a proximity list would read as nobody near,
+        // and a sync would empty it. Leave it as it is until it can be read.
+        if (def.kind === 'proximity' && !signals.takenAt) {
+          throw new Error(
+            "the moderation gate's follow-graph snapshot could not be read, so this list was left as it was",
+          );
+        }
         const current = members.get(def.listUri) || [];
         const incumbents = new Set(current.map((c) => c.did));
         const { rows, eligible } = selectMembers(def, signals, incumbents);
