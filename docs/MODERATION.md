@@ -234,6 +234,11 @@ nothing. The grants file re-asserts that after granting, and sets it as the
 default for tables added later, so it holds whether or not _Automatically
 expose new tables_ is on.
 
+Then run [`docs/sql/mod-bluesky-mod-port.sql`](sql/mod-bluesky-mod-port.sql). It
+numbers every change for undo, adds the table a big approval carries on from,
+and records who wrote a note. Run it before deploying the code that uses it:
+without it every batch is refused and notes cannot be read.
+
 ### 3. Environment
 
 ```
