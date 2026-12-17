@@ -80,47 +80,47 @@ not for gating. A single score would imply precision this data does not support.
 
 ## Pieces
 
-| File                               | Does                                                      |
-| ---------------------------------- | --------------------------------------------------------- |
-| `src/lib/moderation/target.js`     | Post link (any client) or `at://` URI → resolved target   |
-| `src/lib/moderation/harvest.js`    | Everyone who touched a post, by engagement kind           |
-| `src/lib/moderation/score.js`      | Trust, distance, bands, summary                           |
-| `src/lib/moderation/precompute.js` | Circle + vouch set construction                           |
-| `src/lib/moderation/agent.js`      | The analyst: prompts, read-only tools, chunking           |
-| `src/lib/moderation/command.js`    | Typed commands, parsed — never reaching the model         |
-| `src/lib/moderation/report.js`     | Account and post reports, filled from a template          |
-| `src/lib/moderation/phrases.js`    | Openers, acks, nudges — the register it speaks in         |
-| `src/lib/moderation/mcp.js`        | The Atmosphere MCP, as one read-only dispatcher           |
-| `src/lib/moderation/pulse.js`      | What a slice of the network is saying, over a window      |
-| `src/lib/moderation/trigger.js`    | Does this firehose event mean "look at this"?             |
-| `src/lib/moderation/client.js`     | Browser calls, service-auth minting, list removal         |
-| `api/_lib/modDb.js`                | PostgREST client for the `mod` schema (server only)       |
-| `api/_lib/reference.js`            | The scoring snapshot, loaded once and shared              |
-| `api/_lib/agentConfig.js`          | Voice, templates, model and limits, read from the PDS     |
-| `api/_lib/dmLoop.js`               | One DM intake pass, shared by droplet and fallback        |
-| `api/_lib/operator.js`             | Agent mode: one model with the read and write tools       |
-| `api/_lib/tiers.js`                | Which model does what, and when a stronger one steps in   |
-| `scripts/eval-intent.mjs`          | Measures the write check against `scripts/evals/`         |
-| `api/_lib/listWrite.js`            | The single-account write, where the PROTECTED veto lands  |
-| `api/_lib/graphFacts.js`           | Already on the list? Already blocks dame? Held and fresh  |
-| `api/_lib/chatUx.js`               | Reactions, the burst summary, 👍 questions, the post card |
-| `api/_lib/memory.js`               | "remember:" notes, from dame's own words only             |
-| `api/_lib/watch.js`                | Watched posts, their digests, alerts on dame's own posts  |
-| `api/_lib/bulkPlan.js`             | Propose, approve, review, undo, history — for batches     |
-| `api/_lib/serviceAuth.js`          | Verifies browser tokens against your DID document         |
-| `api/_lib/botAgent.js`             | Moderator session, resumed rather than re-established     |
-| `api/mod-precompute.js`            | Builds the vouch set (hourly cron, resumable)             |
-| `api/mod-preflight.js`             | Scores a post's engagement graph                          |
-| `api/mod-audit.js`                 | Scores an existing list; records keep/remove              |
-| `api/mod-hub.js`                   | Overview, why-is-this-account-listed, list browsing       |
-| `api/mod-config.js`                | Resolves the effective config; refreshes the cache        |
-| `api/mod-remove.js`                | Removes from a list the moderator account owns            |
-| `api/mod-migrate.js`               | Carried the list to the bot. Done; the cron now no-ops    |
-| `api/mod-agent.js`                 | The DM pass on demand — the fallback, no longer scheduled |
-| `services/mod-consumer/`           | The droplet: Jetstream, a 2s DM poll, a weekly drift run  |
-| `src/components/moderation/`       | `/admin?view=moderation`: queue, list, activity, check    |
-| `api/_lib/queue.js`                | The review queue: what is open, and keep/remove/restore   |
-| `api/mod-queue.js`                 | The queue, for the portal                                 |
+| File                               | Does                                                         |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `src/lib/moderation/target.js`     | Post link (any client) or `at://` URI → resolved target      |
+| `src/lib/moderation/harvest.js`    | Everyone who touched a post, by engagement kind              |
+| `src/lib/moderation/score.js`      | Trust, distance, bands, summary                              |
+| `src/lib/moderation/precompute.js` | Circle + vouch set construction                              |
+| `src/lib/moderation/agent.js`      | The analyst: prompts, read-only tools, chunking              |
+| `src/lib/moderation/command.js`    | Typed commands, parsed — never reaching the model            |
+| `src/lib/moderation/report.js`     | Account and post reports, filled from a template             |
+| `src/lib/moderation/phrases.js`    | Openers, acks, nudges — the register it speaks in            |
+| `src/lib/moderation/mcp.js`        | The Atmosphere MCP, as one read-only dispatcher              |
+| `src/lib/moderation/pulse.js`      | What a slice of the network is saying, over a window         |
+| `src/lib/moderation/trigger.js`    | Does this firehose event mean "look at this"?                |
+| `src/lib/moderation/client.js`     | Browser calls, service-auth minting, list removal            |
+| `api/_lib/modDb.js`                | PostgREST client for the `mod` schema (server only)          |
+| `api/_lib/reference.js`            | The scoring snapshot, loaded once and shared                 |
+| `api/_lib/agentConfig.js`          | Voice, templates, model and limits, read from the PDS        |
+| `api/_lib/dmLoop.js`               | One DM intake pass, shared by droplet and fallback           |
+| `api/_lib/operator.js`             | Agent mode: one model with the read and write tools          |
+| `api/_lib/tiers.js`                | Which model does what, and when a stronger one steps in      |
+| `scripts/eval-intent.mjs`          | Measures the write check against `scripts/evals/`            |
+| `api/_lib/listWrite.js`            | The single-account write, where the PROTECTED veto lands     |
+| `api/_lib/graphFacts.js`           | Already on the list? Already blocks dame? Held and fresh     |
+| `api/_lib/chatUx.js`               | Reactions, the burst summary, 👍 questions, the post card    |
+| `api/_lib/memory.js`               | "remember:" notes, typed by you or a writer, never the model |
+| `api/_lib/watch.js`                | Watched posts, their digests, alerts on dame's own posts     |
+| `api/_lib/bulkPlan.js`             | Propose, approve, review, undo, history — for batches        |
+| `api/_lib/serviceAuth.js`          | Verifies browser tokens against your DID document            |
+| `api/_lib/botAgent.js`             | Moderator session, resumed rather than re-established        |
+| `api/mod-precompute.js`            | Builds the vouch set (hourly cron, resumable)                |
+| `api/mod-preflight.js`             | Scores a post's engagement graph                             |
+| `api/mod-audit.js`                 | Scores an existing list; records keep/remove                 |
+| `api/mod-hub.js`                   | Overview, why-is-this-account-listed, list browsing          |
+| `api/mod-config.js`                | Resolves the effective config; refreshes the cache           |
+| `api/mod-remove.js`                | Removes from a list the moderator account owns               |
+| `api/mod-migrate.js`               | Carried the list to the bot. Done; the cron now no-ops       |
+| `api/mod-agent.js`                 | The DM pass on demand — the fallback, no longer scheduled    |
+| `services/mod-consumer/`           | The droplet: Jetstream, Spacedust, DM poll, weekly drift     |
+| `src/components/moderation/`       | `/admin?view=moderation`: queue, list, activity, check       |
+| `api/_lib/queue.js`                | The review queue: what is open, and keep/remove/restore      |
+| `api/mod-queue.js`                 | The queue, for the portal                                    |
 
 Three of those are the security boundary and are worth reading before changing
 anything: `command.js` (why a command never reaches the model), `listWrite.js`
@@ -450,9 +450,14 @@ before, apart from the reactions.
   that message, runs exactly those commands through the classic path, with no
   model; "no" or 👎 drops them. Anything else you say lets the question lapse,
   so a later "yes" cannot run something the conversation has moved past.
-  Questions expire after 30 minutes. An approval that stops at the 500 cap asks
-  the same way about the rest (_👍 or "yes" to: add the other 185 likers from
-  plan 75aa8c97_), and "continue", "keep going" or "do the rest" count as yes.
+  Questions expire after 30 minutes. An approval that stops at the 500 cap
+  carries on by itself on the droplet: the rest goes in a batch at a time
+  while the DMs are quiet, waits an hour when Bluesky's write limit is reached,
+  and a message says when it is done, with the total and an undo. `cancel` or
+  `undo` stops it, and five failed batches in a row end it with a message. The
+  serverless fallback has no timer, so there the approval asks about the rest
+  the same way (_👍 or "yes" to: add the other 185 likers from plan
+  75aa8c97_), and "continue", "keep going" or "do the rest" count as yes.
   Before this, "continue" went to the agent, which had no way to approve likers
   only and scanned the post again as a new plan to manage it. A change aimed at
   someone the agent found by itself is never put to you this way. A stranger's post that talked the
@@ -475,20 +480,28 @@ before, apart from the reactions.
   copy; it used to delete one and say "Removed".
 - **Watching a post.** "watch this" (with a post, or about the last one sent)
   reads its new quotes and replies every 5 minutes for 24 hours, or "for 12h",
-  "for 2 days". New accounts join one plan and go through the same two-wave
-  triage. By default nothing is added: the hourly digest says what was found,
-  and 👍 adds the hostile ones. "watch this and block the hostile ones" adds
-  them as they come, holds anyone CONNECTED or NOTABLE for your 👍, and says
-  who in the digest. "stop watching" and "what are you watching" do what they
-  say. Separately, when one of your own posts gets 15 or more new quotes and
-  replies within an hour, the bot offers to watch it. Checks wait until the
-  DMs have been quiet for a minute, so they never hold up a block.
+  "for 2 days". It watches posts only. Everyone already there when it starts
+  is a scan of its own, which the watch never reads or adds; those who arrive
+  later join the watch's own plan, whose code undo and cancel take, and go
+  through the same two-wave triage. The post's author, you and the bot are
+  never read or added. By default nothing is added: the hourly digest says
+  what was found, and 👍 adds the hostile ones it counted, not any labelled
+  after it. "watch this and block the hostile ones" reads each post in a model
+  call of its own, adds the hostile ones as they come, holds anyone CONNECTED
+  or NOTABLE for your 👍, and says who in the digest. "stop watching" and "what
+  are you watching" do what they say. Separately, when one of your own posts
+  gets 15 or more new quotes and replies within an hour, the bot offers to
+  watch it. Checks wait until the DMs have been quiet for a minute, so they
+  never hold up a block. On the droplet both read the Spacedust stream (see
+  [Replies and quotes as they happen](#replies-and-quotes-as-they-happen)).
   `api/_lib/watch.js`, `services/mod-consumer/src/watching.js`.
 - **Remembering.** "remember: never block people who only liked" keeps your
   words, and the agent reads them every turn alongside the standing
   instructions. "what do you remember" lists them, and "forget 2" drops one.
-  The model cannot write a note itself, only your literal message can. The
-  config record stays read-only to the bot. Notes live in `mod.memory`.
+  The model cannot write a note itself, only your literal message can. A
+  writer's note is kept as theirs and shown to the agent as theirs, so it
+  cannot pass for yours. The config record stays read-only to the bot. Notes
+  live in `mod.memory`.
 - **"What did you do today?"** The agent's `recent_activity` tool reads the
   decision log: adds, removals and undos grouped by plan with codes, and what
   is being watched.
@@ -497,12 +510,13 @@ before, apart from the reactions.
   this…)" footer now only appears when the second model stepped in because
   something went wrong.
 
-| Variable              | Default | Is                                               |
-| --------------------- | ------- | ------------------------------------------------ |
-| `MOD_WATCH_EVERY_MS`  | 300000  | how often watched posts are read; 0 turns it off |
-| `MOD_ALERTS`          | on      | `off` stops the alerts on your own posts         |
-| `MOD_ALERT_THRESHOLD` | 15      | new quotes and replies in an hour that count     |
-| `MOD_ALERT_EVERY_MS`  | 600000  | how often your recent posts are checked          |
+| Variable              | Default | Is                                                                   |
+| --------------------- | ------- | -------------------------------------------------------------------- |
+| `MOD_WATCH_EVERY_MS`  | 300000  | how often watched posts are read; 0 turns it off                     |
+| `MOD_ALERTS`          | on      | `off` stops the alerts on your own posts                             |
+| `MOD_ALERT_THRESHOLD` | 15      | new quotes and replies in an hour that count                         |
+| `MOD_ALERT_EVERY_MS`  | 120000  | how often your recent posts are checked (600000 with the stream off) |
+| `MOD_STREAM`          | on      | the Spacedust stream; `off` polls as before                          |
 
 Schema: `docs/sql/mod-chat-ux.sql` (applied as `mod_chat_ux`).
 
@@ -525,7 +539,9 @@ undoes, all as tools it chooses (`api/_lib/operator.js`). It names plan codes in
 its replies so you can both refer back to them.
 
 **Classic is still there.** Unset or anything else is classic, exactly as
-documented below. In agent mode a message starting with `!` takes the classic
+documented below, except that notes and a watch that blocks as it goes need
+agent mode: classic says so rather than accept them, since nothing in classic
+would act on them. In agent mode a message starting with `!` takes the classic
 path for that one message (`!block @x`, `!help`, `!approve 3f9a2c1b UNKNOWN`),
 and a bare number answers a menu if, and only if, the last reply was a classic
 one that offered it. A message starting with `^` skips the cheap model and goes
@@ -713,6 +729,9 @@ are different powers with very different costs.
 | Allowed       | `MOD_ALLOWED_DIDS` | Everything that does not change the list                     |
 | Everyone else | —                  | Nothing. No reply, not even an error, which would be a reply |
 
+Only one-to-one conversations are answered. A group conversation gets nothing,
+whoever is in it, because a reply there is read by everyone in the group.
+
 Read-only accounts keep the whole reading surface: the analyst, lookups, post
 scans, `read`, `review` and `history`. `block`, `list add/remove`, `approve`,
 `undo` and `cancel` are refused with a message saying what still works, and the
@@ -797,6 +816,10 @@ act immediately: the code is already in hand.
 `<code>` is the eight characters a scan hands back. **You almost never type
 one.** Bare `undo` means the last thing that touched the list, and every code a
 plan produces comes back with a menu, so the ordinary path is pressing `1`.
+"Last" goes by the number every change gets when it is written
+(`decision.acted_seq`), not by a clock, since the droplet and the serverless
+functions both write. When the last change took someone off the list, undo
+leaves it alone and offers to put them back.
 Type a code when you mean a specific older batch — and a code that does not
 parse is refused rather than defaulted, because undoing the most recent plan
 over a typo would act on a batch you did not name.
@@ -960,8 +983,9 @@ system decided this, I did not review you personally"_ an accurate sentence.
 _"you were in a category I approved"_ and _"I read your profile and decided"_ are
 different answers to the same question.
 
-One approval writes at most **500** accounts and says how many are left;
-👍, "yes" or "continue" adds the rest, and so does sending it again. The reply
+One approval writes at most **500** accounts and says how many are left. On
+the droplet the rest carries on by itself; on the serverless fallback 👍, "yes"
+or "continue" adds the rest, and so does sending it again. The reply
 quotes the cost before you approve, in the ceiling that actually binds — see
 below.
 
@@ -1354,6 +1378,28 @@ same rule as the snapshot), goes into `mod.protected` at once with source
 as `derived`, or deletes it if the follow or list place is gone. Unfollows
 still wait for the snapshot. The write path also asks the AppView who dame
 follows at the moment of writing, so the two together leave no gap.
+
+## Replies and quotes as they happen
+
+The droplet keeps one socket open to
+[Spacedust](https://spacedust.microcosm.blue), microcosm's filtered link
+firehose, asking for every reply and quote whose subject is one of dame's
+posts, plus any watched post of someone else's by its URI. It holds them in
+memory for six hours, at most 50,000 of them, and writes nothing. The alert on
+a post taking off counts the last hour from memory every two minutes instead
+of polling the AppView every ten, and a watch skips its Constellation read when
+nothing new arrived on the post, with a full read at least every 30 minutes.
+
+Spacedust has no replay, so the stream is a signal and never the record. The
+window counts from when the socket opened and survives the quarter-hourly
+reconnect, but a gap longer than 30 seconds starts it again; until it covers
+the last hour, alerts poll the AppView as before, and a watch reads in full.
+`MOD_STREAM=off` turns it off. It is off in a dry run.
+
+This tells microcosm.blue which account the bot watches, dame's DID, all the
+time, and the URI of each post being watched while it is. Constellation, also
+microcosm's, already sees every post a scan or a watch reads.
+`services/mod-consumer/src/spacedust.js`, `ownerActivity.js`.
 
 ## What writes cost
 
