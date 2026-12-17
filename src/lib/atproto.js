@@ -39,9 +39,18 @@ function withTimeout(init, ms = REQUEST_TIMEOUT_MS) {
  * the clients that talk to other services (the AppView batch reads in
  * subjectResolver.js, Slingshot, Constellation) and so can't go through
  * `fetchJson`, but must not be able to hang the page that waits on them either.
+ *
+ * A signal in init replaces the one on a Request, so when it is handed a
+ * Request and init has no signal, the Request's own signal is the caller's
+ * and is kept beside the ceiling.
  */
 export function fetchWithTimeout(url, init, ms) {
-  return fetch(url, withTimeout(init, ms));
+  const own =
+    typeof Request !== 'undefined' && url instanceof Request
+      ? url.signal
+      : undefined;
+  const signal = init?.signal ?? own;
+  return fetch(url, withTimeout(signal ? { ...init, signal } : init, ms));
 }
 
 /**

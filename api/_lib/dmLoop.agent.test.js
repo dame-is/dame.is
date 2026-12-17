@@ -71,6 +71,14 @@ function chatWith(text) {
               },
             }),
             getMessages: async () => ({ data: { messages: [] } }),
+            getConvo: async ({ convoId }) => ({
+              data: {
+                convo: {
+                  id: convoId,
+                  kind: { $type: 'chat.bsky.convo.defs#directConvo' },
+                },
+              },
+            }),
             sendMessage: async ({ message }) => {
               sent.push(message.text);
             },

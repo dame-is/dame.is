@@ -90,7 +90,9 @@ without keeping anyone who has drifted well away.
 - Inbound reads up to 80 pages of notifications (8,000). If a busy month
   exceeds that, inbound counts start later than 30 days back and the tab says
   how far they reach.
-- Proximity is only as fresh as the weekly snapshot.
+- Proximity is only as fresh as the weekly snapshot. When there is no snapshot
+  to read, a proximity list is left as it was and its last sync says why,
+  rather than being emptied.
 - "Follows you" is only checked for people you follow (to find mutuals); the
   orbit doesn't mark followers you don't follow back.
 - The Graph tab sits behind the Analytics studio's first-run screen like the

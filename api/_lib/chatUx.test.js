@@ -5,7 +5,9 @@ vi.mock('./modDb.js', () => ({
   upsert: vi.fn(async () => 0),
 }));
 
+const { select } = await import('./modDb.js');
 const {
+  readPending,
   renderCard,
   cardChoices,
   summaryText,
@@ -42,6 +44,12 @@ const PLAN = {
   },
 };
 
+/** The card words shown under the card. */
+const offered = (plan) =>
+  cardChoices(plan)
+    .filter((o) => o.command && !o.hidden)
+    .map((o) => o.key);
+
 describe('the post card', () => {
   it('fits on a phone and answers to words', () => {
     const text = renderCard(PLAN);
@@ -71,10 +79,20 @@ describe('the post card', () => {
     };
     // The author is already listed, nobody wrote anything, and "everyone"
     // would be the same as "unknowns".
-    expect(cardChoices(quiet).map((o) => o.key)).toEqual([
-      'likers',
-      'unknowns',
-    ]);
+    expect(offered(quiet)).toEqual(['likers', 'unknowns']);
+    expect(renderCard(quiet)).toContain('Reply with: likers · unknowns');
+    // The rest are still understood: the reason it is not done, or the same
+    // command under another word.
+    const extra = Object.fromEntries(
+      cardChoices(quiet)
+        .filter((o) => !o.command || o.hidden)
+        .map((o) => [o.key, o.unavailable ?? o.command]),
+    );
+    expect(extra).toEqual({
+      author: 'already on the list',
+      everyone: 'approve 1c2d3e4f UNKNOWN',
+      hostile: 'no replies or quotes with words to read',
+    });
     expect(cardChoices(PLAN).find((o) => o.key === 'likers').command).toBe(
       'approve 1c2d3e4f likers',
     );
@@ -89,7 +107,84 @@ describe('the post card', () => {
       ...PLAN,
       author: { ...PLAN.author, protectedReason: 'you follow them' },
     };
-    expect(cardChoices(p).map((o) => o.key)).not.toContain('author');
+    expect(offered(p)).not.toContain('author');
+    expect(cardChoices(p).find((o) => o.key === 'author')).toEqual({
+      key: 'author',
+      unavailable: 'PROTECTED (you follow them), so not added',
+    });
+  });
+
+  it('writes the author by DID, and names them by handle while it verifies', () => {
+    // A card is answered up to 30 minutes later, and a handle resolved then
+    // can belong to someone else.
+    expect(cardChoices(PLAN).find((o) => o.key === 'author')).toMatchObject({
+      label: 'Add the author @poster.example.social',
+      command: 'list add did:plc:author',
+    });
+    for (const handle of [null, 'handle.invalid']) {
+      const p = { ...PLAN, author: { ...PLAN.author, handle } };
+      expect(cardChoices(p).find((o) => o.key === 'author')).toMatchObject({
+        label: 'Add the author did:plc:author',
+        command: 'list add did:plc:author',
+      });
+    }
+  });
+
+  it('counts a direct reply once', () => {
+    // A direct reply to a first post links to it as parent and as root.
+    const text = renderCard({
+      ...PLAN,
+      engagements: { reply: 3, threadReply: 5 },
+    });
+    expect(text).toContain('34 accounts engaged: 5 replies.');
+  });
+
+  it('says what it could not read, or that the read was cut short', () => {
+    const unread = [{ kind: 'like', count: 900 }];
+    expect(renderCard({ ...PLAN, unread })).toContain(
+      "I couldn't read 900 likes, so these counts cover part of the post. Send it again to retry.",
+    );
+    expect(renderCard({ ...PLAN, truncated: true })).toContain(
+      'Not every engagement was read, so these counts cover part of the post.',
+    );
+  });
+
+  it('never says nobody engaged when what there was could not be read', () => {
+    const empty = { ...PLAN, total: 0, byBand: {}, engagements: {} };
+    const unread = [{ kind: 'like', count: 12 }];
+    expect(renderCard({ ...empty, unread })).toContain(
+      "I couldn't read 12 likes. Send it again to retry.",
+    );
+    expect(renderCard({ ...empty, unread })).not.toMatch(/Nobody has engaged/);
+    expect(renderCard({ ...empty, truncated: true })).toContain(
+      'Nobody found so far, and not every engagement was read.',
+    );
+  });
+});
+
+describe('a stored question', () => {
+  it('treats a question with no readable time as expired', async () => {
+    const commands = ['list add @a.test'];
+    select.mockResolvedValueOnce([{ pending: { commands } }]);
+    expect(await readPending('c')).toBe(null);
+    select.mockResolvedValueOnce([
+      { pending: { commands, created_at: new Date().toISOString() } },
+    ]);
+    expect(await readPending('c')).toMatchObject({ commands });
+  });
+
+  it('treats a question dated well ahead of the clock as expired', async () => {
+    // Stored while the clock ran fast; it would stay live for a year.
+    const commands = ['list add @a.test'];
+    const at = (ms) => new Date(Date.now() + ms).toISOString();
+    select.mockResolvedValueOnce([
+      { pending: { commands, created_at: at(365 * 86_400_000) } },
+    ]);
+    expect(await readPending('c')).toBe(null);
+    select.mockResolvedValueOnce([
+      { pending: { commands, created_at: at(60_000) } },
+    ]);
+    expect(await readPending('c')).toMatchObject({ commands });
   });
 });
 
@@ -185,10 +280,7 @@ describe('a card on a post mostly dealt with already', () => {
     };
     // Fifteen of sixteen are on the list: no likers, no unknowns, and
     // "everyone" means the one CONNECTED account that is left.
-    expect(cardChoices(plan).map((o) => o.key)).toEqual([
-      'everyone',
-      'hostile',
-    ]);
+    expect(offered(plan)).toEqual(['everyone', 'hostile']);
     expect(cardChoices(plan)[0].command).toBe('approve 1c2d3e4f CONNECTED');
   });
 });

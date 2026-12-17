@@ -37,17 +37,27 @@ export const DEFAULT_MODEL = 'anthropic/claude-opus-5';
  * return is eventually noticed. Failing loudly after two minutes beats hanging
  * forever with the process looking healthy.
  */
-export const MODEL_TIMEOUT_MS =
-  Number(process.env.MOD_MODEL_TIMEOUT_MS) || 120_000;
+export const MODEL_TIMEOUT_MS = (() => {
+  // A whole number of milliseconds from 1 to 2^31-1, or else the default.
+  // AbortSignal.timeout throws on a negative, fractional or infinite delay,
+  // and past 2^31-1 Node fires it after 1 ms. Either would break every answer.
+  const n = Number(process.env.MOD_MODEL_TIMEOUT_MS);
+  return Number.isInteger(n) && n > 0 && n <= 2_147_483_647 ? n : 120_000;
+})();
 
 /**
  * Wrap text written by someone else so the model can tell content from
- * instruction. Backticks are stripped so a bio cannot close the fence and write
- * outside it.
+ * instruction. Every `<` in the text is escaped, so it cannot close the fence
+ * or open a tag of its own, and backticks become quotes, so it cannot open a
+ * code block. The label is cut to safe characters because part of it can come
+ * from a remote server's tool name.
  */
 export function untrusted(label, text) {
-  const clean = String(text ?? '').replace(/`/g, "'");
-  return `<untrusted source="${label}">\n${clean}\n</untrusted>`;
+  const source = String(label ?? '').replace(/[^\w:.-]/g, '');
+  const clean = String(text ?? '')
+    .replace(/`/g, "'")
+    .replace(/</g, '&lt;');
+  return `<untrusted source="${source}">\n${clean}\n</untrusted>`;
 }
 
 const PROMPT_BODY = `You are dame's moderation analyst on Bluesky. You read a deterministic scoring gate's output and explain it.
@@ -293,8 +303,10 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
       inputSchema: z.object({
         link: z.string().describe('post URL or at:// URI'),
       }),
-      execute: async ({ link }) => {
-        const r = await io.preflight(link);
+      // The tool loop's deadline reaches a running tool only through
+      // `abortSignal`, and a big post's harvest outlives the turn without it.
+      execute: async ({ link }, { abortSignal } = {}) => {
+        const r = await io.preflight(link, { signal: abortSignal });
         return {
           uri: r.target?.uri ?? r.uri,
           totals: r.totals,
@@ -397,7 +409,10 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
                   'include replies. Default false: top-level posts are what someone is bringing up.',
                 ),
             }),
-            execute: async (args) => {
+            // The tool loop's deadline reaches a running tool only through
+            // `abortSignal`, so it is passed on. Without it a digest outlives
+            // the turn that asked for it.
+            execute: async (args, { abortSignal } = {}) => {
               const r = await io.pulse({
                 source: args.source || 'circle',
                 hours: args.hours,
@@ -405,6 +420,7 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
                 sort: args.sort,
                 limit: args.limit,
                 includeReplies: args.include_replies,
+                signal: abortSignal,
               });
               return {
                 slice: r.slice,
@@ -445,8 +461,8 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
                   .map((d) => safeTerm(d.domain))
                   .filter(Boolean)
                   .slice(0, 3),
-                // What `[n]` in the answer resolves to. Links only: see the
-                // note in pulse.js for why nothing else rides along.
+                // What `[n]` in the answer resolves to, for code: the links
+                // carry authors' handles, so toModelOutput leaves this out.
                 sample: r.sample,
                 matched: r.matched,
                 shown: r.shown,
@@ -460,6 +476,16 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
                 // than trusted because it arrived through a tool.
                 posts: untrusted('network:posts', r.rendered),
               };
+            },
+            // What the model reads. The marker table's links are built from
+            // handles, which other people register. The model needs the
+            // markers, to cite a post, and each post's at:// URI, to pass to
+            // a tool, and both are already in the fenced posts. The full
+            // result stays in the step for pulseCallsIn and the DM links.
+            toModelOutput: ({ output }) => {
+              const seen = { ...(output ?? {}) };
+              delete seen.sample;
+              return { type: 'json', value: JSON.parse(JSON.stringify(seen)) };
             },
           }),
         }
@@ -477,7 +503,9 @@ export function buildTools(io, { reviewRows = 40 } = {}) {
  * and pays full price, which is what they were paying anyway.
  */
 export function cacheHint(model) {
-  if (!String(model || '').startsWith('anthropic/')) return {};
+  // An id, or a model object that carries one.
+  const id = typeof model === 'string' ? model : model?.modelId;
+  if (!String(id || '').startsWith('anthropic/')) return {};
   return {
     providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
   };
@@ -529,28 +557,49 @@ export async function answer({
     ...cacheHint(model),
   };
 
-  const result = await generate({
-    model,
-    instructions,
-    // EVERY MODEL CALL GETS A DEADLINE. Without one, a gateway request that
-    // never returns wedges the whole consumer: jobs are serialised through one
-    // queue and the DM poll skips itself while anything is in flight, so a
-    // single hung socket stops DMs, public replies and the drift run
-    // indefinitely -- silently, with the process healthy and idle and nothing
-    // in the log. That happened, and it cost an answer nobody ever got.
-    abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-    // The gate's own tools cannot be shadowed by anything merged in: a remote
-    // server that published a `preflight_post` would otherwise replace the one
-    // piece of this system whose output has to stay reproducible.
-    tools: { ...extraTools, ...buildTools(io, { reviewRows }) },
-    stopWhen: stepCountIs(maxSteps),
-    messages: [...history, { role: 'user', content: message }],
-  });
+  // What the model calls that came back have spent, counted as each one ends,
+  // so a turn that fails later still reports it (as the error's `usage`).
+  const spent = { inputTokens: 0, outputTokens: 0 };
+  let result;
+  try {
+    result = await generate({
+      model,
+      instructions,
+      onLanguageModelCallEnd: (call) => {
+        spent.inputTokens += call?.usage?.inputTokens ?? 0;
+        spent.outputTokens += call?.usage?.outputTokens ?? 0;
+      },
+      // EVERY MODEL CALL GETS A DEADLINE. Without one, a gateway request that
+      // never returns wedges the whole consumer: jobs are serialised through one
+      // queue and the DM poll skips itself while anything is in flight, so a
+      // single hung socket stops DMs, public replies and the drift run
+      // indefinitely -- silently, with the process healthy and idle and nothing
+      // in the log. That happened, and it cost an answer nobody ever got.
+      abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      // The gate's own tools cannot be shadowed by anything merged in: a remote
+      // server that published a `preflight_post` would otherwise replace the one
+      // piece of this system whose output has to stay reproducible.
+      tools: { ...extraTools, ...buildTools(io, { reviewRows }) },
+      stopWhen: stepCountIs(maxSteps),
+      messages: [...history, { role: 'user', content: message }],
+    });
+  } catch (err) {
+    const any = spent.inputTokens || spent.outputTokens;
+    if (any && err && typeof err === 'object') err.usage = { ...spent };
+    throw err;
+  }
 
+  // A last step that still called tools is one the step cap stopped before
+  // the model read what those calls returned, so its answer may be missing
+  // what they found.
+  const cutOff = (result.steps?.at(-1)?.toolCalls?.length ?? 0) > 0;
   return {
     text: (result.text || '').trim(),
     steps: result.steps?.length ?? 0,
-    usage: result.usage ?? null,
+    usage:
+      result.usage ??
+      (spent.inputTokens || spent.outputTokens ? { ...spent } : null),
+    cutOff,
     // What the digest actually ran with, lifted from the tool loop rather than
     // from the prose. A follow-up menu has to describe the answer dame is
     // looking at -- if she asked in words and the model chose three days, the
@@ -585,79 +634,62 @@ export function pulseCallsIn(steps) {
   return out;
 }
 
-/**
- * Split a reply into Bluesky DM-sized pieces.
- *
- * The lexicon caps a message at 1000 GRAPHEMES, not 1000 code units, so the
- * budget is counted in user-perceived characters — an emoji-heavy reply would
- * otherwise sail past the limit and be rejected by the server.
- */
-export function chunkForDm(text, limit = 950) {
+/** A string's graphemes, the unit both lexicons cap, never split inside one. */
+function graphemes(s) {
   const seg =
     typeof Intl !== 'undefined' && Intl.Segmenter
       ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
       : null;
-  const len = (s) => (seg ? [...seg.segment(s)].length : [...s].length);
+  const str = String(s ?? '');
+  return seg ? [...seg.segment(str)].map((g) => g.segment) : [...str];
+}
 
-  /**
-   * Last resort: cut a single unbreakable run at grapheme boundaries.
-   *
-   * Whitespace splitting is not enough on its own. A long URI, a pasted run of
-   * DIDs, or emoji with no spaces is one "word" as far as `split(/\s+/)` is
-   * concerned, and emitting it whole produces a message the server rejects. It
-   * still never cuts inside a grapheme, so a flag or a family emoji survives.
-   */
-  const splitHard = (s) => {
-    const units = seg ? [...seg.segment(s)].map((g) => g.segment) : [...s];
-    const parts = [];
-    let cur = '';
-    for (const unit of units) {
-      if (cur && len(cur) + len(unit) > limit) {
-        parts.push(cur);
-        cur = unit;
-      } else {
-        cur += unit;
-      }
-    }
-    if (cur) parts.push(cur);
-    return parts;
-  };
+// Where a piece that does not fit is split, coarsest first.
+const BREAKS = [
+  { split: (s) => s.split(/\n{2,}/), join: '\n\n' },
+  { split: (s) => s.split('\n'), join: '\n' },
+  { split: (s) => s.split(/\s+/), join: ' ' },
+  { split: graphemes, join: '' },
+];
 
+function pack(text, limit, level = 0) {
+  const { split, join } = BREAKS[level];
   const out = [];
   let buf = '';
-  for (const para of String(text || '').split(/\n{2,}/)) {
-    const candidate = buf ? `${buf}\n\n${para}` : para;
-    if (len(candidate) <= limit) {
+  for (const piece of split(text)) {
+    const candidate = buf ? `${buf}${join}${piece}` : piece;
+    if (graphemeLength(candidate) <= limit) {
       buf = candidate;
       continue;
     }
     if (buf) out.push(buf);
-    if (len(para) <= limit) {
-      buf = para;
+    if (graphemeLength(piece) <= limit) {
+      buf = piece;
       continue;
     }
-    // A single paragraph over budget: break it on whitespace rather than
-    // mid-word, and never mid-grapheme.
-    let line = '';
-    for (const word of para.split(/\s+/)) {
-      if (len(word) > limit) {
-        if (line) out.push(line);
-        const pieces = splitHard(word);
-        out.push(...pieces.slice(0, -1));
-        line = pieces[pieces.length - 1] ?? '';
-        continue;
-      }
-      const next = line ? `${line} ${word}` : word;
-      if (len(next) > limit) {
-        if (line) out.push(line);
-        line = word;
-      } else {
-        line = next;
-      }
-    }
-    buf = line;
+    const parts = pack(piece, limit, level + 1);
+    out.push(...parts.slice(0, -1));
+    buf = parts[parts.length - 1] ?? '';
   }
   if (buf) out.push(buf);
+  return out;
+}
+
+/**
+ * Split a reply into Bluesky DM-sized pieces.
+ *
+ * The lexicon caps a message at 1000 GRAPHEMES, not 1000 code units, so the
+ * budget is counted in user-perceived characters: an emoji-heavy reply would
+ * otherwise sail past the limit and be rejected by the server.
+ *
+ * A piece that does not fit is split at the next finer boundary: paragraphs,
+ * then lines, then words, then graphemes. Line breaks survive a split, so a
+ * list of handles stays one per line, and a long URI or a run of emoji with
+ * no spaces is still cut without breaking a grapheme. Always returns at least
+ * one piece, so a reply always sends.
+ */
+export function chunkForDm(text, limit = 950) {
+  const out = pack(String(text || ''), limit);
   return out.length ? out : [''];
 }
 
@@ -706,19 +738,12 @@ export function historyFrom(
 
   // Anchor the freshness window on the message being answered, not on now: a
   // pass that runs an hour late should still see the conversation that message
-  // arrived in.
-  const anchor = beforeId
-    ? Date.parse(usable.find((m) => m.id === beforeId)?.sentAt ?? Date.now())
-    : Date.now();
-
-  const cut = beforeId
-    ? usable.slice(
-        0,
-        usable.findIndex((m) => m.id === beforeId) === -1
-          ? usable.length
-          : usable.findIndex((m) => m.id === beforeId),
-      )
-    : usable;
+  // arrived in. If the message is not in the page, the whole page counts and
+  // the anchor is now. (Date.parse of Date.now() is NaN, which used to drop
+  // the whole history whenever the message was missing.)
+  const at = beforeId ? usable.findIndex((m) => m.id === beforeId) : -1;
+  const cut = at === -1 ? usable : usable.slice(0, at);
+  const anchor = at === -1 ? Date.now() : Date.parse(usable[at].sentAt);
 
   // A conversation resumed after a long gap is a new conversation. Without
   // this, a question sent this morning is answered in the context of last

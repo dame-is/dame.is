@@ -4,6 +4,7 @@ import {
   indexCircleFollows,
   referenceFrom,
   nextAction,
+  readCircle,
   readCurationMembers,
 } from './precompute.js';
 
@@ -84,33 +85,68 @@ describe('permanently unreadable members', () => {
   });
 
   it('does not mark a rate limit as permanent', async () => {
-    // Slower than it looks: a retryable status burns the full backoff ladder
-    // (500 + 1000 + 1500ms) before giving up, which is the point — the caller
-    // should come back for this one. A permanent 400 returns on the first
-    // response with no backoff at all, which is why that test is instant.
-    const out = await followsOf('did:plc:busy', { fetchImpl: status(429) });
-    expect(out.permanent).toBe(false);
-  }, 10_000);
+    // A retryable status goes through every try, with a backoff between them,
+    // before giving up, so the caller comes back for it. A permanent 400
+    // returns on the first response.
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = status(429);
+      const reading = followsOf('did:plc:busy', { fetchImpl });
+      await vi.runAllTimersAsync();
+      const out = await reading;
+      expect(out.permanent).toBe(false);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([500, 401, 403, 404, 408])(
+    'does not mark a %i as permanent, since it may answer next time',
+    async (code) => {
+      // These used to count as permanent, so one bad answer from the AppView
+      // wrote a member off as "inactive or removed" for the whole snapshot.
+      vi.useFakeTimers();
+      try {
+        const reading = followsOf('did:plc:flaky', { fetchImpl: status(code) });
+        await vi.runAllTimersAsync();
+        const out = await reading;
+        expect(out.permanent).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('reports the failure and its permanence up to the caller', async () => {
-    const out = await indexCircleFollows({
-      pending: ['did:plc:gone', 'did:plc:busy'],
-      fetchImpl: vi.fn(async (url) => ({
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(async (url) => ({
         ok: false,
         status: url.includes('gone') ? 400 : 503,
         json: async () => ({}),
-      })),
-      writeEdges: async () => {},
-      markDone: async () => {},
-    });
-    expect(out.indexed).toBe(0);
-    expect(out.unreadable).toHaveLength(2);
-    expect(
-      out.unreadable.find((u) => u.member === 'did:plc:gone').permanent,
-    ).toBe(true);
-    expect(
-      out.unreadable.find((u) => u.member === 'did:plc:busy').permanent,
-    ).toBe(false);
+      }));
+      const running = indexCircleFollows({
+        pending: ['did:plc:gone', 'did:plc:busy'],
+        fetchImpl,
+        writeEdges: async () => {},
+        markDone: async () => {},
+      });
+      await vi.runAllTimersAsync();
+      const out = await running;
+      expect(out.indexed).toBe(0);
+      expect(out.unreadable).toHaveLength(2);
+      expect(
+        out.unreadable.find((u) => u.member === 'did:plc:gone').permanent,
+      ).toBe(true);
+      expect(
+        out.unreadable.find((u) => u.member === 'did:plc:busy').permanent,
+      ).toBe(false);
+      // One try for the 400, every try for the 503.
+      expect(fetchImpl).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -166,6 +202,57 @@ describe('indexCircleFollows', () => {
     expect(out.indexed).toBe(0);
   });
 
+  it('leaves a member pending when a later page fails, rather than keeping a cut-short list', async () => {
+    // Marked done with the first 200 follows, this member would understate
+    // vouches for everyone deeper in their list for the life of the snapshot.
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const fetchImpl = vi.fn(async () => {
+        n += 1;
+        if (n <= 2) {
+          return {
+            ok: true,
+            json: async () => page([`did:plc:t${n}`], `c${n}`),
+          };
+        }
+        return { ok: false, status: 503, json: async () => ({}) };
+      });
+      const written = [];
+      const done = [];
+      const running = indexCircleFollows({
+        pending: ['did:plc:m1'],
+        fetchImpl,
+        writeEdges: async (rows) => written.push(...rows),
+        markDone: async (m) => done.push(m),
+      });
+      await vi.runAllTimersAsync();
+      const out = await running;
+      expect(written).toEqual([]);
+      expect(done).toEqual([]);
+      expect(out.partial).toEqual([]);
+      expect(out.unreadable).toEqual([
+        { member: 'did:plc:m1', permanent: false },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps and marks a member cut short by the page cap', async () => {
+    const written = [];
+    const done = [];
+    const out = await indexCircleFollows({
+      pending: ['did:plc:m1'],
+      fetchImpl: fakeFetch([page(['did:plc:a'], 'always-more')]),
+      writeEdges: async (rows) => written.push(...rows),
+      markDone: async (m) => done.push(m),
+    });
+    expect(out.partial).toEqual(['did:plc:m1']);
+    expect(done).toEqual(['did:plc:m1']);
+    expect(written).toHaveLength(1);
+  });
+
   it('deduplicates a follow list before writing edges', async () => {
     const written = [];
     await indexCircleFollows({
@@ -215,6 +302,19 @@ describe('nextAction', () => {
   it('does not rebuild an unaggregated snapshot just because it is old', () => {
     // Finishing the one in hand beats throwing away 173,649 staged edges.
     expect(at({ pending: 0, vouches: 0, ageDays: 30 })).toBe('finalise');
+    expect(at({ pending: 0, vouches: 0, edges: 40, ageDays: 30 })).toBe(
+      'finalise',
+    );
+  });
+
+  it('rebuilds a snapshot that came to nothing after a day', () => {
+    // No vouches and no edges: finalising it again changes nothing, and it is
+    // never scored against, so it would otherwise block every rebuild.
+    expect(at({ pending: 0, vouches: 0, edges: 0, ageDays: 2 })).toBe('start');
+    // Fresh, it is finalised again: that is cheap, and it may be brand new.
+    expect(at({ pending: 0, vouches: 0, edges: 0, ageDays: 0.1 })).toBe(
+      'finalise',
+    );
   });
 
   it('starts when asked, or when there is nothing yet', () => {
@@ -289,5 +389,62 @@ describe('readCurationMembers', () => {
       'did:plc:friend',
       'did:plc:picked',
     ]);
+  });
+});
+
+describe('reading the protected set', () => {
+  // The snapshot replaces the protected set with what these return, so a
+  // partial read would quietly take protection away from real follows.
+  const pagesThenFail = () => {
+    let n = 0;
+    return vi.fn(async () => {
+      n += 1;
+      if (n === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            records: [{ value: { subject: 'did:plc:friend' } }],
+            cursor: 'more',
+          }),
+        };
+      }
+      return { ok: false, status: 400, json: async () => ({}) };
+    });
+  };
+
+  it('reads the follows across pages', async () => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () => {
+      n += 1;
+      return {
+        ok: true,
+        json: async () =>
+          n === 1
+            ? { records: [{ value: { subject: 'did:plc:a' } }], cursor: 'c' }
+            : { records: [{ value: { subject: 'did:plc:b' } }] },
+      };
+    });
+    const out = await readCircle({ pds: 'https://pds', did: 'me', fetchImpl });
+    expect(out).toEqual(['did:plc:a', 'did:plc:b']);
+  });
+
+  it('throws on a failed page rather than returning part of the circle', async () => {
+    await expect(
+      readCircle({
+        pds: 'https://pds',
+        did: 'me',
+        fetchImpl: pagesThenFail(),
+      }),
+    ).rejects.toThrow(/app.bsky.graph.follow/);
+  });
+
+  it('throws on a failed page of curation lists too', async () => {
+    await expect(
+      readCurationMembers({
+        pds: 'https://pds',
+        did: 'me',
+        fetchImpl: pagesThenFail(),
+      }),
+    ).rejects.toThrow(/app.bsky.graph.list/);
   });
 });

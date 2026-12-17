@@ -8,6 +8,7 @@ import {
   planActions,
   DEFAULT_REPORT_TEMPLATE,
   helpText,
+  renderPlanReport,
 } from './report.js';
 
 const account = {
@@ -114,12 +115,21 @@ describe('listsOf', () => {
 
 describe('actionsFor', () => {
   it('offers add, remove, and a way to look before acting', () => {
+    // Writes name the DID: a menu is pressed up to 30 minutes after it is
+    // shown, and a handle can point at someone else by then.
     const out = actionsFor(account);
     expect(out.map((o) => o.command)).toEqual([
-      'list add @freeuse.toys',
-      'list remove @freeuse.toys',
+      'list add did:plc:abc',
+      'list remove did:plc:abc',
       'read @freeuse.toys',
     ]);
+    expect(out[0].label).toBe('Add @freeuse.toys to the list');
+  });
+
+  it('names an account with a broken handle by its DID', () => {
+    const out = actionsFor({ ...account, handle: 'handle.invalid' });
+    expect(out[0].label).toBe('Add did:plc:abc to the list');
+    expect(out[2].command).toBe('read did:plc:abc');
   });
 
   it('offers no add for a PROTECTED account', () => {
@@ -127,7 +137,7 @@ describe('actionsFor', () => {
     // worse than no button. Reading them is still fine: it changes nothing.
     const out = actionsFor({ ...account, protectedReason: 'list:Noticing' });
     expect(out.map((o) => o.command)).toEqual([
-      'list remove @freeuse.toys',
+      'list remove did:plc:abc',
       'read @freeuse.toys',
     ]);
   });
@@ -147,7 +157,7 @@ describe('planActions', () => {
     // useless one about the account that wrote it.
     const out = planActions(plan);
     expect(out.map((o) => o.command)).toEqual([
-      'list add @amilia.zip',
+      'list add did:plc:xyz',
       'read @amilia.zip',
       'cancel afe16c3f',
     ]);
@@ -158,7 +168,7 @@ describe('planActions', () => {
       ...plan,
       author: { ...plan.author, band: 'PROTECTED', protectedReason: 'follows' },
     });
-    expect(out.map((o) => o.command)).not.toContain('list add @amilia.zip');
+    expect(out.map((o) => o.command)).not.toContain('list add did:plc:xyz');
     expect(out.map((o) => o.command)).toContain('read @amilia.zip');
   });
 
@@ -168,8 +178,25 @@ describe('planActions', () => {
       total: 48,
       byBand: { UNKNOWN: 43, CONNECTED: 5 },
     });
-    expect(out[0].command).toBe('list add @amilia.zip');
+    expect(out[0].command).toBe('list add did:plc:xyz');
     expect(out.map((o) => o.command)).toContain('approve afe16c3f UNKNOWN');
+  });
+
+  it('counts an add by who it could still add', () => {
+    // A second scan of a post: most engagers are on the list already, so
+    // "Add the 43" would add 3.
+    const out = planActions({
+      ...plan,
+      total: 48,
+      byBand: { UNKNOWN: 43, CONNECTED: 5 },
+      fresh: { total: 3, byBand: { UNKNOWN: 3, CONNECTED: 0 } },
+    });
+    const labels = out.map((o) => o.label);
+    expect(labels).toContain('Add the 3 UNKNOWN accounts');
+    expect(labels).toContain('Show me the 5 that need a look');
+    // With no named band left to add, "Add all" would be the UNKNOWN option
+    // again.
+    expect(labels.some((l) => l.startsWith('Add all'))).toBe(false);
   });
 
   it('says nothing about an author it could not score', () => {
@@ -297,5 +324,39 @@ describe('helpText', () => {
     const rw = helpText({ canWrite: true });
     expect(rw).toContain('block @handle');
     expect(rw).toContain('approve <code> UNKNOWN');
+  });
+});
+
+describe('a report that cannot be bent', () => {
+  it('cuts by code points, never inside an emoji', () => {
+    const out = sanitiseField('😀'.repeat(70));
+    expect(Array.from(out)).toHaveLength(64);
+    expect(out.endsWith('😀…')).toBe(true);
+  });
+
+  it('leaves a {constructor} as typed and fills a blank template', () => {
+    expect(renderReport(account, { template: '{constructor} {handle}' })).toBe(
+      '{constructor} freeuse.toys',
+    );
+    expect(renderReport(account, { template: '' })).toBe(renderReport(account));
+  });
+
+  it('says when a scan read only part of a post', () => {
+    const plan = {
+      code: 'afe16c3f',
+      total: 10,
+      byBand: { UNKNOWN: 10 },
+      truncated: true,
+      unread: [
+        { kind: 'like', count: 900 },
+        { kind: 'quote', count: 1 },
+      ],
+    };
+    expect(renderPlanReport(plan)).toMatch(
+      /\n\nCut short: not every engagement was read \(900 likes, 1 quote could not be\), so these counts cover part of the post\.$/,
+    );
+    expect(renderPlanReport({ ...plan, truncated: false })).not.toMatch(
+      /Cut short/,
+    );
   });
 });

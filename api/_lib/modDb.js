@@ -61,13 +61,28 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
 }
 
 /**
+ * One value inside a PostgREST `in.(...)` list, quoted so a comma, a bracket
+ * or a quote in it stays part of that value. Bare, `did:plc:a","did:plc:b`
+ * reads as two values, and a filter meant for one account matches two.
+ */
+const inValue = (v) =>
+  `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/**
  * PostgREST filters beyond eq/is, written the way PostgREST spells them:
  * `{ band: 'neq.UNKNOWN', did: 'in.(did:plc:a,did:plc:b)' }`. An array value
  * applies several filters to one column (`['not.is.null', 'lt.2026-01-01']`).
+ * `{ did: { in: [...] } }` is a membership filter with every value quoted
+ * here; keep each list to a few dozen values so the URL stays short.
  */
 function addWhere(q, where = {}) {
   for (const [col, val] of Object.entries(where)) {
-    for (const v of Array.isArray(val) ? val : [val]) q.append(col, v);
+    for (const v of Array.isArray(val) ? val : [val]) {
+      q.append(
+        col,
+        Array.isArray(v?.in) ? `in.(${v.in.map(inValue).join(',')})` : v,
+      );
+    }
   }
 }
 

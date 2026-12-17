@@ -19,6 +19,8 @@
 // the DID.
 
 import { APPVIEW } from '../../config.js';
+import { fetchWithTimeout } from '../atproto.js';
+import { resolveMiniDoc } from '../slingshot.js';
 
 /** `/profile/<actor>/post/<rkey>`, on any host, with or without trailing junk. */
 const WEB_POST = /\/profile\/([^/?#]+)\/post\/([^/?#]+)/;
@@ -29,6 +31,16 @@ const AT_URI = /^at:\/\/(did:[^/]+)\/([^/]+)\/([^/?#]+)/;
 /** `did:plc:...` / `did:web:...` — anything else is a handle. */
 const DID = /^did:[a-z]+:/;
 
+/**
+ * The full DID syntax. A DID decoded out of a link, or handed back by the
+ * AppView, is checked against it, so a `%2F` cannot smuggle a path into the
+ * at:// URI built from it.
+ */
+const DID_SYNTAX = /^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/;
+
+/** Whether a string is a DID by that syntax. */
+export const isDid = (value) => DID_SYNTAX.test(String(value ?? ''));
+
 export class TargetError extends Error {}
 
 /**
@@ -36,21 +48,48 @@ export class TargetError extends Error {}
  *
  * Throws rather than returning null: a handle that will not resolve is a dead
  * link, and the caller pasted it deliberately, so silence would be the wrong
- * answer.
+ * answer. The message says which kind of failure it was, because "no such
+ * account" and "the AppView answered 503" ask different things of dame.
+ *
+ * When the AppView cannot be reached or answers with a server error, Slingshot
+ * answers from its own copy. Only then: "no such handle" from the AppView is
+ * an answer, and asking elsewhere could only contradict it.
  */
-export async function resolveHandle(handle, { fetchImpl = fetch } = {}) {
-  const url = `${APPVIEW}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`;
+export async function resolveHandle(
+  handle,
+  { fetchImpl = fetchWithTimeout, signal, appview = APPVIEW } = {},
+) {
+  const url = `${appview}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`;
+  const elsewhere = async () =>
+    (await resolveMiniDoc(handle, { fetchImpl, signal }).catch(() => null))
+      ?.did ?? null;
   let res;
   try {
-    res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+    res = await fetchImpl(url, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
   } catch (cause) {
+    const did = signal?.aborted ? null : await elsewhere();
+    if (did) return did;
     throw new TargetError(`could not reach the AppView to resolve ${handle}`, {
       cause,
     });
   }
-  if (!res.ok) throw new TargetError(`no account found for handle ${handle}`);
-  const body = await res.json();
-  if (!body?.did) throw new TargetError(`no DID in the response for ${handle}`);
+  if (!res.ok) {
+    const missing = res.status === 400 || res.status === 404;
+    const did = missing ? null : await elsewhere();
+    if (did) return did;
+    throw new TargetError(
+      missing
+        ? `no account found for handle ${handle}`
+        : `the AppView could not resolve ${handle} (HTTP ${res.status})`,
+    );
+  }
+  const body = await res.json().catch(() => null);
+  if (!isDid(body?.did)) {
+    throw new TargetError(`no DID in the response for ${handle}`);
+  }
   return body.did;
 }
 
@@ -81,10 +120,20 @@ export async function resolveTarget(input, opts = {}) {
 
   const web = raw.match(WEB_POST);
   if (web) {
-    const [, actor, rkey] = web;
-    const did = DID.test(actor)
-      ? actor
-      : await resolveHandle(decodeURIComponent(actor), opts);
+    // Decoded before it is read, so a percent-encoded DID is a DID and not a
+    // handle. Checked after, so one that decodes to a DID with a path in it
+    // never reaches the URI.
+    const [, encoded, rkey] = web;
+    let actor;
+    try {
+      actor = decodeURIComponent(encoded);
+    } catch {
+      actor = null;
+    }
+    if (actor === null || (DID.test(actor) && !isDid(actor))) {
+      throw new TargetError(`not a usable account in that link: ${encoded}`);
+    }
+    const did = DID.test(actor) ? actor : await resolveHandle(actor, opts);
     const collection = 'app.bsky.feed.post';
     return { uri: `at://${did}/${collection}/${rkey}`, did, collection, rkey };
   }
@@ -112,13 +161,16 @@ export function looksLikeTarget(input) {
  * The DM interface gets prose with a link somewhere in it ("what's the deal with
  * this one <url>"), so the message is scanned rather than parsed. Returns the
  * matched substrings in the order they appear, deduplicated, for the caller to
- * resolve.
+ * resolve. Brackets, quotes and sentence punctuation around a link are
+ * dropped.
  */
 export function extractTargets(text) {
   const found = [];
   const seen = new Set();
   for (const token of String(text ?? '').split(/\s+/)) {
-    const cleaned = token.replace(/[),.]+$/, '');
+    const cleaned = token
+      .replace(/^[(<["'\u201c\u2018]+/, '')
+      .replace(/[)>\]"'\u201d\u2019,.!?;]+$/, '');
     if (!looksLikeTarget(cleaned) || seen.has(cleaned)) continue;
     seen.add(cleaned);
     found.push(cleaned);

@@ -17,13 +17,29 @@ import { selectAll, upsert } from './modDb.js';
 const CHUNK = 50;
 
 /**
+ * A PostgREST `in.(...)` list with every value quoted and escaped, so a DID
+ * whose text holds a quote and a comma closes that account and no other.
+ * Bare, `did:plc:a","did:plc:b` reads as two values. The same rule as
+ * modDb.js's `{ in: [...] }` form, spelled as a string because the tests that
+ * stand in for the database read filters as strings.
+ */
+const inList = (values) =>
+  `in.(${values
+    .map((v) => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+    .join(',')})`;
+
+/**
  * Stamp every live `list_add` decision for these accounts undone.
+ *
+ * With `plan`, only that plan's rows are closed: for an undo that leaves
+ * someone on the list because another plan's add still holds them there.
  *
  * @param {string|string[]} dids
  * @param {string} reason  why they came off, in the words of whoever asked
+ * @param {{ plan?: string|null }} [opts]
  * @returns {Promise<number>} how many decision rows were closed
  */
-export async function closeAdds(dids, reason) {
+export async function closeAdds(dids, reason, { plan = null } = {}) {
   const wanted = [...new Set([dids].flat().filter(Boolean))];
   const now = new Date().toISOString();
   let closed = 0;
@@ -31,9 +47,9 @@ export async function closeAdds(dids, reason) {
     const chunk = wanted.slice(i, i + CHUNK);
     const live = await selectAll('decision', {
       select: 'plan_id,did,band,acted_at',
-      eq: { action: 'list_add' },
+      eq: { action: 'list_add', ...(plan ? { plan_id: plan } : {}) },
       where: {
-        did: `in.(${chunk.map((d) => `"${d}"`).join(',')})`,
+        did: inList(chunk),
         acted_at: 'not.is.null',
         undone_at: 'is.null',
       },

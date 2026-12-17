@@ -37,6 +37,7 @@ const KIND_LABEL = {
   reposters: 'Reposters',
   repliers: 'Repliers',
   quoters: 'Quoters',
+  watch: 'Watched post',
 };
 
 /** What a plan was, as a title a person can read. */

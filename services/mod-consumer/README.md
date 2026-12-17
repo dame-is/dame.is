@@ -16,7 +16,11 @@ out of `src/lib/moderation/agent.js`, and the DM pass is the same module
 | Drift  | a timer, `DRIFT_EVERY_HOURS`      | weekly     | a DM, if anything moved |
 
 All three go through one work queue, so a drift run scoring 8,500 accounts
-cannot arrive in the middle of answering a DM.
+cannot arrive in the middle of answering a DM. So do watched posts, alerts on
+dame's own posts, and the next batch of an approval too big for one message,
+which is looked for every 15 seconds while nothing else is queued. On SIGTERM
+or SIGINT no new batch starts (`stopWrites`), and an approval being carried on
+picks up from `mod.continuation` after the restart.
 
 ### Why drift runs here and not on a cron
 
@@ -33,6 +37,14 @@ portal's Audit tab share one record rather than keeping parallel histories. When
 picking a baseline to diff against it **skips audits that scored nothing**: an
 empty audit shadowing a real one is how a stale review queue survives a week
 looking healthy.
+
+The brief is recorded before it is sent, and its audit is marked finished only
+once it has gone. A send that fails is retried at the next check without a
+second re-score, and until then the hub's queue keeps showing the previous
+audit. A member that has become PROTECTED is named first, whatever band it was
+in; an account with no earlier audit is compared with the band it was added
+under. Times more than five minutes in the future are moved back at each check,
+so a clock that once ran fast cannot hold off the next run.
 
 ### Why the Jetstream subscription is filtered to the roster
 
@@ -55,6 +67,46 @@ The author is checked **again** in `classify()`, because the subscription filter
 is a bandwidth decision made by the transport and the author check is a rule. A
 dropped query parameter or a widened subscription during debugging would
 otherwise turn the rule off with nothing to notice it.
+
+### dame's new follows and list members
+
+The same subscription carries dame's follows, list items and list definitions
+(`ownerGraph.js`). A new follow, or a new member of a curation list that
+protects (the snapshot's rule, `readCurationMembers` in `precompute.js`), is
+written to `mod.protected` at once with source `live`, so the write path's veto
+covers it before the next snapshot. A row that is already there is left alone,
+and removals wait for the snapshot. When the list rule cannot be read a new list
+member is left for the snapshot rather than guessed at, because most list items
+in dame's repo are written by the graph-lists cron.
+
+### Spacedust: replies and quotes aimed at dame
+
+Jetstream can follow dame's own repo but not what other people write about
+dame's posts. [Spacedust](https://spacedust.microcosm.blue), microcosm's filtered link
+firehose, filters by a link's **subject**, so one socket asking for dame's DID
+gets every reply and quote of dame's posts as it happens (`spacedust.js`). A
+watched post of someone else's is asked for by its URI, and the socket
+reconnects when the set of watched posts changes.
+
+What arrives is a link (who wrote what kind of record, pointing at which post),
+held in memory as a six-hour window of at most 50,000 interactions
+(`ownerActivity.js`). Two things read it:
+
+- the alert on one of dame's posts taking off, which counts the last hour from
+  memory every two minutes instead of polling the AppView every ten;
+- watches, which skip their Constellation read when nothing new has arrived on
+  the post since the last one, with a full read at least every 30 minutes.
+
+There is no cursor, so the stream is a signal rather than the record. The
+window counts from when the socket opened, holds through the quarter-hourly
+liveness reconnect, and starts again after a gap longer than 30 seconds. Until
+it covers the last hour, alerts poll the AppView as before, and a watch on a
+post the stream was not yet asking about reads it in full. `MOD_STREAM=false`
+turns it off and both go back to polling.
+
+This tells microcosm.blue which account the bot follows (dame's DID) and which
+posts are being watched. Constellation, also microcosm's, already sees every
+post a scan or a watch reads.
 
 ### Why DMs can never come over Jetstream
 
@@ -146,7 +198,10 @@ This service has **no dependencies of its own**, on purpose. WebSocket is built
 into Node 22 so `ws` is unnecessary; systemd's `EnvironmentFile` reads `.env` so
 `dotenv` is too.
 
-Try it dry first — classifies and logs, never posts or DMs:
+Try it dry first. A dry run reads mentions and logs the answers, never posts
+or DMs, and runs no DM poll, carried-on approvals, re-score, watches, alerts or
+Spacedust stream. New follows are still protected, since that only writes the
+table:
 
 ```bash
 cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node22/bin/node src/index.js
@@ -164,6 +219,10 @@ cd /root/dame.is/services/mod-consumer && DRY_RUN=true LOG_LEVEL=debug /opt/node
 - **`MOD_IDENTIFIER` is a DID.** `botAgent` verifies the session DID against it,
   which catches an identifier and an app password from two different accounts
   before anything is written to the wrong repo.
+- **Settings are checked at boot.** On/off settings take true/false, 1/0,
+  yes/no or on/off. Anything else, or a number that does not parse or is below
+  its minimum, stops the consumer with a list of what is wrong instead of
+  quietly reaching a timer.
 - **Sessions are resumed, not re-established.** `createSession` is capped at
   300/day. A long-lived process makes this easy — one login at boot, refreshes
   thereafter — but only because it goes through `botAgent`.

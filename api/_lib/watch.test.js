@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ME_DID } from '../../src/config.js';
 
 const db = { watch: [], post_alert: [] };
 vi.mock('./modDb.js', () => ({
@@ -24,11 +25,22 @@ vi.mock('./modDb.js', () => ({
   }),
 }));
 
-const { digestFor, ownPostAlerts, alertText, watchesText } =
-  await import('./watch.js');
+const {
+  digestFor,
+  digestSent,
+  expiredWatches,
+  endWatch,
+  ownPostAlerts,
+  alertSent,
+  alertText,
+  watchesText,
+} = await import('./watch.js');
+
+const { createActivity, LINK_SOURCES } =
+  await import('../../services/mod-consumer/src/ownerActivity.js');
 
 const HOUR = 3_600_000;
-const URI = 'at://did:plc:gq4fo3u6tqzzdkjlwzpb23tj/app.bsky.feed.post/3abc';
+const URI = `at://${ME_DID}/app.bsky.feed.post/3abc`;
 
 beforeEach(() => {
   db.watch.length = 0;
@@ -43,7 +55,12 @@ describe('the hourly digest', () => {
     mode: 'ask',
     until: new Date(10 * HOUR).toISOString(),
     last_digest_at: new Date(0).toISOString(),
-    stats: { newSinceDigest: 12, hostileSinceDigest: 3, held: 3 },
+    stats: {
+      newSinceDigest: 12,
+      hostileSinceDigest: 3,
+      held: 3,
+      heldAsOf: '2026-11-01T10:00:00.000Z',
+    },
     ...extra,
   });
 
@@ -54,9 +71,16 @@ describe('the hourly digest', () => {
     expect(out.text).toContain(
       '(8h left): 12 new quotes and replies since the last update, 3 read as hostile.',
     );
-    expect(out.pending).toEqual(['approve 1c2d3e4f hostile']);
+    // Bounded to the labels the digest counted.
+    expect(out.pending).toEqual([
+      'approve 1c2d3e4f hostile asof=2026-11-01T10:00:00.000Z',
+    ]);
+    // Nothing is recorded until it has gone, so a failed send keeps its news.
+    expect(db.watch[0].stats.newSinceDigest).toBe(12);
+    await digestSent(w, { now: 2 * HOUR });
     // Counters reset, so the next digest is about the next hour.
     expect(db.watch[0].stats.newSinceDigest).toBe(0);
+    expect(db.watch[0].last_digest_at).toBe(new Date(2 * HOUR).toISOString());
   });
 
   it('says who was added on an auto watch, and what was held', async () => {
@@ -67,6 +91,7 @@ describe('the hourly digest', () => {
         hostileSinceDigest: 5,
         addedSinceDigest: 4,
         held: 1,
+        heldAsOf: '2026-11-01T10:00:00.000Z',
       },
     });
     db.watch.push(w);
@@ -75,6 +100,17 @@ describe('the hourly digest', () => {
     expect(out.text).toContain(
       '1 hostile one is CONNECTED or NOTABLE, so I held it',
     );
+    // A 👍 adds only the bands the watch held.
+    expect(out.pending).toEqual([
+      'approve 1c2d3e4f hostile CONNECTED,NOTABLE asof=2026-11-01T10:00:00.000Z',
+    ]);
+  });
+
+  it('offers what it held without a bound when the check could not read one', async () => {
+    // A watch whose last check predates the bound, or could not read it.
+    const w = watch({ stats: { newSinceDigest: 2, held: 2 } });
+    const out = await digestFor(w, { now: 2 * HOUR });
+    expect(out.pending).toEqual(['approve 1c2d3e4f hostile']);
   });
 
   it('stays quiet with nothing new, and within the hour', async () => {
@@ -86,6 +122,18 @@ describe('the hourly digest', () => {
     expect(await digestFor(recent, { now: 2 * HOUR })).toBe(null);
   });
 
+  it('closes an expired watch only when asked to', async () => {
+    db.watch.push(
+      watch({ id: 'old', until: new Date(HOUR).toISOString() }),
+      watch({ id: 'live' }),
+    );
+    const expired = await expiredWatches({ now: 2 * HOUR });
+    expect(expired.map((w) => w.id)).toEqual(['old']);
+    expect(db.watch[0].stopped_at).toBeUndefined();
+    await endWatch(expired[0], { now: 2 * HOUR });
+    expect(db.watch[0].stopped_at).toBe(new Date(2 * HOUR).toISOString());
+  });
+
   it('lists what is being watched', () => {
     expect(watchesText([watch()], { now: 2 * HOUR })).toContain(
       '8h left, asking before adding',
@@ -95,21 +143,19 @@ describe('the hourly digest', () => {
 });
 
 describe("alerts on dame's own posts", () => {
-  const feed = (count) =>
+  const feed = (count, copies = 1) =>
     vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        feed: [
-          {
-            post: {
-              uri: URI,
-              author: { did: 'did:plc:gq4fo3u6tqzzdkjlwzpb23tj' },
-              indexedAt: new Date(0).toISOString(),
-              quoteCount: count,
-              replyCount: 0,
-            },
+        feed: Array.from({ length: copies }, () => ({
+          post: {
+            uri: URI,
+            author: { did: ME_DID },
+            indexedAt: new Date(0).toISOString(),
+            quoteCount: count,
+            replyCount: 0,
           },
-        ],
+        })),
       }),
     }));
 
@@ -123,10 +169,125 @@ describe("alerts on dame's own posts", () => {
       now: 1000 + 40 * 60_000,
     });
     expect(alerts).toEqual([{ uri: URI, growth: 22, count: 25 }]);
+    // Offered again until it is recorded as sent.
+    expect(
+      await ownPostAlerts({ fetchImpl: feed(26), now: 1000 + 45 * 60_000 }),
+    ).toEqual([{ uri: URI, growth: 23, count: 26 }]);
+    await alertSent(alerts[0], { now: 1000 + 45 * 60_000 });
     // Not again for six hours.
     expect(
       await ownPostAlerts({ fetchImpl: feed(60), now: 1000 + 50 * 60_000 }),
     ).toEqual([]);
     expect(alertText(alerts[0]).pending).toEqual([`watch ${URI}`]);
+  });
+
+  it('offers an alert again when it was not sent', async () => {
+    await ownPostAlerts({ fetchImpl: feed(3), now: 1000 });
+    const first = await ownPostAlerts({
+      fetchImpl: feed(25),
+      now: 1000 + 20 * 60_000,
+    });
+    expect(first).toHaveLength(1);
+    const again = await ownPostAlerts({
+      fetchImpl: feed(26),
+      now: 1000 + 25 * 60_000,
+    });
+    expect(again).toEqual([{ uri: URI, growth: 23, count: 26 }]);
+  });
+
+  it('alerts once on a post that is in the feed twice', async () => {
+    // dame reposting dame's own post puts it in the feed again.
+    await ownPostAlerts({ fetchImpl: feed(0, 2), now: 1000 });
+    const alerts = await ownPostAlerts({
+      fetchImpl: feed(30, 2),
+      now: 1000 + 20 * 60_000,
+    });
+    expect(alerts).toEqual([{ uri: URI, growth: 30, count: 30 }]);
+  });
+
+  it('says one quote or reply in the singular', () => {
+    expect(alertText({ uri: URI, growth: 1 }).text).toContain(
+      'picked up 1 quote or reply in the last hour',
+    );
+  });
+});
+
+describe('alerts from the stream', () => {
+  const linkTo = (subject, n, source = LINK_SOURCES.reply) => ({
+    kind: 'link',
+    link: {
+      operation: 'create',
+      source,
+      source_record: `at://did:plc:who${n}/app.bsky.feed.post/r${n}`,
+      subject,
+    },
+  });
+  const OTHER = 'at://did:plc:someoneelse/app.bsky.feed.post/3xyz';
+
+  /** A tracker that has been connected since t=0, at `t` now. */
+  function streamAt(t0 = 0) {
+    const clock = { t: t0 };
+    const a = createActivity({
+      now: () => clock.t,
+      coveredFromStart: false,
+      ownerDid: ME_DID,
+    });
+    a.opened([]);
+    return { a, clock };
+  }
+
+  it('alerts on the stream without polling, once the stream covers the hour', async () => {
+    const { a, clock } = streamAt();
+    const fetchImpl = vi.fn();
+    clock.t = 5 * 60_000;
+    for (let i = 0; i < 20; i += 1) a.record(linkTo(URI, i));
+    // Only five minutes covered: the poll is the answer, not the stream.
+    const poll = vi.fn(async () => ({ ok: false }));
+    const early = await ownPostAlerts({
+      activity: a,
+      fetchImpl: poll,
+      now: clock.t,
+    });
+    expect(early).toEqual([]);
+    expect(poll).toHaveBeenCalledTimes(1);
+    clock.t = HOUR + 10 * 60_000;
+    for (let i = 20; i < 36; i += 1) {
+      a.record(linkTo(URI, i, LINK_SOURCES.quote));
+    }
+    const alerts = await ownPostAlerts({
+      activity: a,
+      fetchImpl,
+      now: clock.t,
+    });
+    // The 20 from five minutes after it connected are out of the last hour.
+    expect(alerts).toEqual([{ uri: URI, growth: 16, count: 16 }]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("counts only dame's posts, below the threshold says nothing, and respects the six hours", async () => {
+    const { a, clock } = streamAt();
+    clock.t = 2 * HOUR;
+    for (let i = 0; i < 30; i += 1) a.record(linkTo(OTHER, i));
+    for (let i = 30; i < 40; i += 1) a.record(linkTo(URI, i));
+    expect(await ownPostAlerts({ activity: a, now: clock.t })).toEqual([]);
+    for (let i = 40; i < 50; i += 1) a.record(linkTo(URI, i));
+    const [alert] = await ownPostAlerts({ activity: a, now: clock.t });
+    expect(alert).toMatchObject({ uri: URI, growth: 20 });
+    await alertSent(alert, { now: clock.t });
+    expect(await ownPostAlerts({ activity: a, now: clock.t + 60_000 })).toEqual(
+      [],
+    );
+  });
+
+  it('leaves a watched post alone', async () => {
+    const { a, clock } = streamAt();
+    clock.t = 2 * HOUR;
+    db.watch.push({
+      id: 'w',
+      uri: URI,
+      until: new Date(clock.t + HOUR).toISOString(),
+    });
+    for (let i = 0; i < 30; i += 1) a.record(linkTo(URI, i));
+    expect(await ownPostAlerts({ activity: a, now: clock.t })).toEqual([]);
   });
 });

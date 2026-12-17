@@ -1,6 +1,6 @@
 // Vercel serverless function: keep the moderation reference data fresh.
 //
-// Wired into vercel.json as a weekly cron. One firing does as much of the work
+// Wired into vercel.json as an hourly cron. One firing does as much of the work
 // as fits in its time budget and returns what is left; the cron picks the rest
 // up next time. That is the same shape as api/mirror-arena.js and for the same
 // reason — ~2,000 AppView calls will not fit in one invocation, and a job that
@@ -21,6 +21,7 @@ import {
   readCircle,
   readCurationMembers,
   indexCircleFollows,
+  nextAction,
 } from '../src/lib/moderation/precompute.js';
 import {
   select,
@@ -64,6 +65,14 @@ const BUDGET_MS = 25_000;
  */
 const MAX_ATTEMPTS = 3;
 
+/**
+ * Protected-row sources written by code: 'derived' by this snapshot, 'live' by
+ * the droplet's watch on dame's own repo, for a follow or curation-list add
+ * made since the last snapshot. Any other row was added by hand and is never
+ * rewritten or removed here.
+ */
+const AUTOMATIC_SOURCES = new Set(['derived', 'live']);
+
 async function currentSnapshot() {
   const rows = await select('circle', {
     select: 'taken_at',
@@ -82,7 +91,9 @@ async function startSnapshot(pds) {
   // The protected set is rebuilt with each snapshot rather than appended to, so
   // removing someone from a curation list actually removes their protection
   // instead of leaving a veto nobody remembers granting. Manual entries are
-  // kept: those were added by hand and are nobody's derived state.
+  // kept: those were added by hand and are nobody's derived state. That holds
+  // even for someone dame follows: rewritten as derived, the row would go at
+  // the first snapshot after an unfollow, and the hand-granted veto with it.
   //
   // THE NEW SET GOES IN BEFORE THE OLD ONE COMES OUT, and all of it before the
   // snapshot exists. This used to delete every derived row, then write the new
@@ -93,6 +104,16 @@ async function startSnapshot(pds) {
   // leaves the old set whole and no new snapshot, and the next firing starts
   // this again.
   const curated = await readCurationMembers({ pds, did: ME_DID });
+  const existing = await selectAll('protected', {
+    select: 'did,source',
+    order: 'did.asc',
+  });
+  // Anything not written by a snapshot or the live watch counts as by hand,
+  // whatever its source says, so a row added in SQL without one is kept.
+  const byHand = new Set(
+    existing.filter((r) => !AUTOMATIC_SOURCES.has(r.source)).map((r) => r.did),
+  );
+  const followed = new Set(circle);
   const rows = [
     ...circle.map((did) => ({
       did,
@@ -100,20 +121,14 @@ async function startSnapshot(pds) {
       source: 'derived',
     })),
     ...[...curated]
-      .filter(([did]) => !circle.includes(did))
+      .filter(([did]) => !followed.has(did))
       .map(([did, reason]) => ({ did, reason, source: 'derived' })),
-  ];
+  ].filter((r) => !byHand.has(r.did));
   await upsert('protected', rows);
   const keep = new Set(rows.map((r) => r.did));
-  const stale = (
-    await selectAll('protected', {
-      select: 'did',
-      eq: { source: 'derived' },
-      order: 'did.asc',
-    })
-  )
-    .map((r) => r.did)
-    .filter((did) => !keep.has(did));
+  const stale = existing
+    .filter((r) => r.source === 'derived' && !keep.has(r.did))
+    .map((r) => r.did);
   for (let i = 0; i < stale.length; i += 50) {
     await del('protected', {
       eq: { source: 'derived' },
@@ -125,6 +140,13 @@ async function startSnapshot(pds) {
       },
     });
   }
+  // Rows the live watch added before this read began are covered by it (and
+  // were taken over as derived above), or are for a follow or a list place
+  // undone since. Ones added during the read stay until the next snapshot.
+  await del('protected', {
+    eq: { source: 'live' },
+    where: { added_at: `lt.${takenAt}` },
+  });
 
   await upsert(
     'circle',
@@ -143,6 +165,7 @@ export default async function handler(req, res) {
 
     let takenAt = await currentSnapshot();
     let started = null;
+    let action = 'start';
 
     if (takenAt && !restart) {
       const pending = await count('circle', {
@@ -151,16 +174,29 @@ export default async function handler(req, res) {
       });
       const ageDays = (Date.now() - Date.parse(takenAt)) / 86_400_000;
       const vouches = await count('vouch', { eq: { taken_at: takenAt } });
+      // Only counted when it can change the answer: a snapshot with nothing
+      // pending and nothing aggregated is rebuilt after a day if it staged no
+      // edges either. See nextAction.
+      const edges =
+        pending === 0 && vouches === 0
+          ? await count('circle_follow', { eq: { taken_at: takenAt } })
+          : undefined;
 
       // A snapshot is only idle when it has been AGGREGATED, not merely
       // collected. Checking `pending === 0` alone left a hole between the two:
       // every member read, no vouch rows written, and the endpoint answering
       // "ready · 0 scored" — a finished-looking answer for a snapshot that
-      // nothing could be scored against. Falling through re-enters the
-      // finalise branch below, which is idempotent.
-      const finalised = vouches > 0;
+      // nothing could be scored against. 'collect' and 'finalise' both fall
+      // through to the branches below, and finalising is idempotent.
+      action = nextAction({
+        pending,
+        vouches,
+        edges,
+        ageDays,
+        maxAgeDays: MAX_AGE_DAYS,
+      });
 
-      if (pending === 0 && finalised && ageDays < MAX_AGE_DAYS) {
+      if (action === 'idle') {
         return res.status(200).json({
           state: 'idle',
           snapshot: takenAt,
@@ -168,19 +204,20 @@ export default async function handler(req, res) {
           ageDays: Number(ageDays.toFixed(2)),
         });
       }
-      if (pending === 0 && finalised) {
-        started = await startSnapshot(pds);
-        takenAt = started.takenAt;
-      }
-    } else {
+    }
+    if (action === 'start') {
       started = await startSnapshot(pds);
       takenAt = started.takenAt;
     }
 
+    // Fewest attempts first, so members not yet tried are read before the
+    // budget goes on ones that have already failed. Nulls first in case the
+    // column has no default: an untried row would otherwise sort last.
     const pendingRows = await select('circle', {
       select: 'did,attempts',
       eq: { taken_at: takenAt },
       is: { follows_indexed_at: 'null' },
+      order: 'attempts.asc.nullsfirst',
       limit: 500,
     });
 

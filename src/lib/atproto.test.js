@@ -200,6 +200,16 @@ describe('fetchWithTimeout', () => {
     ).rejects.toBeTruthy();
     expect(controller.signal.aborted).toBe(false);
   });
+
+  it('keeps the signal on a Request it is handed with no init', async () => {
+    vi.stubGlobal('fetch', hanging());
+    const controller = new AbortController();
+    const pending = fetchWithTimeout(
+      new Request('https://stalled.example', { signal: controller.signal }),
+    );
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow('cancelled');
+  });
 });
 
 describe('isRecordNotFound', () => {

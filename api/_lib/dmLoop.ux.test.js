@@ -127,6 +127,15 @@ function chatWith(logs) {
       bsky: {
         convo: {
           getLog: async () => ({ data: { cursor: 'c1', logs } }),
+          // One to one: the bot answers in nothing else.
+          getConvo: async ({ convoId }) => ({
+            data: {
+              convo: {
+                id: convoId,
+                kind: { $type: 'chat.bsky.convo.defs#directConvo' },
+              },
+            },
+          }),
           getMessages: async () => ({ data: { messages: [] } }),
           sendMessage: async ({ message }) => {
             sent.push(message.text);
@@ -316,7 +325,10 @@ describe('the post card', () => {
       'NOTABLE',
       'CONNECTED',
     ]);
-    expect(plans.applyPlan.mock.calls[0][3]).toEqual({ kinds: ['likers'] });
+    expect(plans.applyPlan.mock.calls[0][3]).toEqual({
+      kinds: ['likers'],
+      carryOn: false,
+    });
     expect(sent[0]).toMatch(/Added 12/);
   });
 
@@ -357,7 +369,10 @@ describe('the post card', () => {
       'NOTABLE',
       'CONNECTED',
     ]);
-    expect(plans.applyPlan.mock.calls[1][3]).toEqual({ kinds: ['likers'] });
+    expect(plans.applyPlan.mock.calls[1][3]).toEqual({
+      kinds: ['likers'],
+      carryOn: false,
+    });
     expect(sent[0]).toMatch(/Added 12/);
     // Nothing left, so nothing is waiting for another yes.
     expect(db.dm_choice[0].pending ?? null).toBe(null);
@@ -388,7 +403,11 @@ describe('questions a thumbs-up answers', () => {
     expect(sent[0]).toBe(
       'Want me to block @a.test?\n\n👍 or "yes" to: add @a.test to the list',
     );
-    expect(db.dm_choice[0].pending.commands).toEqual(['list add @a.test']);
+    // Stored by DID, so a handle that changes hands before the "yes" cannot
+    // point the change at someone else.
+    expect(db.dm_choice[0].pending.commands).toEqual([
+      'list add did:plc:atest',
+    ]);
     expect(listWrite.applyCommand).not.toHaveBeenCalled();
 
     const generate = vi.fn();
@@ -397,7 +416,7 @@ describe('questions a thumbs-up answers', () => {
     expect(generate).not.toHaveBeenCalled();
     expect(listWrite.applyCommand.mock.calls[0].slice(1, 3)).toEqual([
       'list_add',
-      'a.test',
+      'did:plc:atest',
     ]);
     expect(db.dm_choice[0].pending).toBe(null);
   });

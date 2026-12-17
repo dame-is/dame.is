@@ -18,6 +18,8 @@ import {
   safePhrase,
   citationsIn,
   renderCitations,
+  parseQuick,
+  parseLookup,
 } from './command.js';
 
 describe('parseActor', () => {
@@ -865,5 +867,270 @@ describe('followUpsFor with cited posts', () => {
     }));
     const opts = followUpsFor(parseCommand('pulse circle 24'), { posts: many });
     expect(opts.filter((o) => o.command.startsWith('thread'))).toHaveLength(3);
+  });
+});
+
+// Ported from bluesky-mod, where these were fixed first.
+describe('reading a name the way it is typed', () => {
+  it('takes a DID after an @, as a review row prints one with no handle', () => {
+    expect(parseActor('@did:plc:abc123')).toBe('did:plc:abc123');
+    expect(parseCommand('block @did:plc:abc123').actor).toBe('did:plc:abc123');
+    expect(parseCommand('approve 1c2d3e4f @did:plc:abc123')).toMatchObject({
+      actors: ['did:plc:abc123'],
+      refusal: null,
+      needsTarget: false,
+    });
+  });
+
+  it('drops the @ from a handle inside a profile link', () => {
+    expect(parseActor('https://bsky.app/profile/@alice.example.com')).toBe(
+      'alice.example.com',
+    );
+  });
+
+  it('returns null for a profile link with broken percent-encoding', () => {
+    // This runs on every word of every message, so it must not throw.
+    expect(parseActor('https://example.com/profile/50%off')).toBe(null);
+  });
+
+  it('reads past the punctuation a sentence leaves on a handle', () => {
+    expect(parseCommand('block @a.bsky.social.')).toMatchObject({
+      actor: 'a.bsky.social',
+      needsTarget: false,
+    });
+    expect(parseCommand('history @a.bsky.social?').actor).toBe('a.bsky.social');
+  });
+
+  it('reads a code and bands with trailing punctuation', () => {
+    expect(parseCommand('approve 3f9a2c1b UNKNOWN.')).toMatchObject({
+      code: '3f9a2c1b',
+      bands: ['UNKNOWN'],
+    });
+    expect(parseCommand('cancel 3f9a2c1b!').code).toBe('3f9a2c1b');
+  });
+
+  it('reads a code in any case, as approve does', () => {
+    expect(parseCommand('undo 3F9A2C1B')).toMatchObject({
+      code: '3f9a2c1b',
+      last: false,
+      needsTarget: false,
+    });
+  });
+
+  it('prefers what the owner actually typed over a facet', () => {
+    const out = parseCommand('block @typed.example', {
+      mentions: ['did:plc:somethingelse'],
+    });
+    expect(out.actor).toBe('typed.example');
+  });
+
+  it('prefers a handle the owner actually typed over the attached post', () => {
+    const embedUri = 'at://did:plc:author/app.bsky.feed.post/3xyz';
+    const cmd = parseCommand('block @someone.bsky.social', { embedUri });
+    expect(cmd.actor).toBe('someone.bsky.social');
+    expect(cmd.fromPost).toBe(false);
+  });
+
+  it('does not read what is left of a shortened link as a handle', () => {
+    // A client keeps only the start of the path, here "/profile/" and four
+    // characters of the handle. "jo.e" has the shape of a handle, but the
+    // account is the one in the link facet.
+    const links = ['https://bsky.app/profile/jo.example.com/post/3lxyz'];
+    for (const shown of [
+      'bsky.app/profile/jo.e...',
+      'bsky.app/profile/jo.e\u2026',
+    ]) {
+      expect(parseCommand(`block ${shown}`, { links }).actor).toBe(
+        'jo.example.com',
+      );
+      expect(parseQuick(`block ${shown}`, { links }).actor).toBe(
+        'jo.example.com',
+      );
+      expect(parseLookup(shown, { links })).toBe('jo.example.com');
+      expect(parseCommand(`history ${shown}`, { links }).actor).toBe(
+        'jo.example.com',
+      );
+      expect(parseCommand(`approve 1c2d3e4f ${shown}`).needsTarget).toBe(true);
+    }
+    // A whole link typed without a facet is still read.
+    expect(
+      parseCommand('block https://bsky.app/profile/jo.example.com').actor,
+    ).toBe('jo.example.com');
+    expect(parseCommand('block @jo.example.com...').actor).toBe(
+      'jo.example.com',
+    );
+  });
+
+  it('asks back a name it cannot read rather than showing everyone', () => {
+    // History rows do not name accounts, so the whole record under a name
+    // reads as that account's.
+    for (const text of ['history alice', 'history of @a.bsky.social']) {
+      const out = parseCommand(text);
+      expect(out, text).toMatchObject({ actor: null, needsTarget: true });
+      expect(out.refusal).toMatch(/^I could not read "/);
+    }
+    expect(parseCommand('history alice').refusal).toContain('"alice"');
+    // A mention facet names the account whatever words are around it.
+    expect(
+      parseCommand('history of @a.bsky.social', {
+        mentions: ['did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'],
+      }),
+    ).toMatchObject({
+      actor: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+      needsTarget: false,
+    });
+  });
+});
+
+describe('an approval that reads one way or not at all', () => {
+  // A word the parser cannot place may be an exception. Dropping it adds the
+  // opposite of what was asked: "hostile except @friend" would add only
+  // @friend.
+  const refused = (text) => {
+    const out = parseCommand(text);
+    expect(out.action).toBe('approve');
+    expect(out.needsTarget).toBe(true);
+    expect(out.refusal).toMatch(/I have not added anyone/);
+    return out;
+  };
+
+  it('refuses a word it cannot place', () => {
+    expect(
+      refused('approve 1c2d3e4f hostile except @friend.bsky.social').refusal,
+    ).toContain('"except"');
+    refused('approve 1c2d3e4f UNKNOWN, but not @friend.bsky.social');
+    refused('approve 1c2d3e4f UNKNOWN not hostile');
+    refused('approve 1c2d3e4f everyone,ALL');
+  });
+
+  it('refuses named accounts mixed with a group', () => {
+    refused('approve 3f9a2c1b UNKNOWN @a.bsky.social');
+    refused('approve 3f9a2c1b hostile @a.bsky.social');
+    refused('approve 3f9a2c1b likers @a.bsky.social');
+  });
+
+  it('refuses a tone label it would have to drop half of', () => {
+    refused('approve 1c2d3e4f hostile arguing');
+    refused('approve 1c2d3e4f hostile likers');
+    refused('approve 1c2d3e4f UNKNOWN asof=2026-11-01T10:00:00.000Z');
+    refused('approve 1c2d3e4f hostile asof=yesterday');
+  });
+
+  it('refuses a group narrowed only to PROTECTED rather than widening it', () => {
+    // PROTECTED is dropped from what the approval carries. With nothing left
+    // to narrow by, "hostile PROTECTED" would add the hostile ones in every
+    // other band, and "PROTECTED likers" every liker.
+    for (const text of [
+      'approve abcd1234 hostile PROTECTED',
+      'approve abcd1234 PROTECTED likers',
+      'approve abcd1234 PROTECTED',
+      'approve abcd1234 protected, PROTECTED toxic',
+    ]) {
+      expect(refused(text).refusal).toMatch(/PROTECTED is never added/);
+    }
+    // Another band named alongside keeps its narrowing.
+    const mixed = parseCommand('approve abcd1234 hostile PROTECTED UNKNOWN');
+    expect(mixed).toMatchObject({
+      bands: ['UNKNOWN'],
+      labels: ['hostile'],
+      refusal: null,
+      needsTarget: false,
+    });
+  });
+
+  it('carries a label narrowed to bands, and the time a digest counted to', () => {
+    const out = parseCommand(
+      'approve 1c2d3e4f hostile CONNECTED,NOTABLE asof=2026-11-01T10:00:00.000Z',
+    );
+    expect(out).toMatchObject({
+      code: '1c2d3e4f',
+      labels: ['hostile'],
+      bands: ['CONNECTED', 'NOTABLE'],
+      asOf: '2026-11-01T10:00:00.000Z',
+      needsTarget: false,
+    });
+    expect(out.refusal).toBe(null);
+    expect(labelFor(parseCommand('approve 1c2d3e4f hostile UNKNOWN'))).toBe(
+      'Approve the UNKNOWN ones read as hostile in 1c2d3e4f',
+    );
+  });
+
+  it('still takes every form a menu or a person sends', () => {
+    for (const text of [
+      'approve 3f9a2c1b unknown, notable',
+      'approve 3f9a2c1b UNKNOWN and NOTABLE',
+      'approve 3f9a2c1b UNKNOWN,PROTECTED',
+      'approve 3f9a2c1b UNKNOWN,likers',
+      'approve 3f9a2c1b UNKNOWN only please',
+      'approve 3f9a2c1b @a.bsky.social @b.bsky.social',
+      'approve 3f9a2c1b the hostile ones',
+      'approve 3f9a2c1b toxic',
+      'approve 3f9a2c1b hostile asof=2026-11-01T10:00:00.000Z',
+    ]) {
+      const out = parseCommand(text);
+      expect(out.needsTarget, text).toBe(false);
+      expect(out.refusal, text).toBe(null);
+    }
+  });
+
+  it('leaves review, cancel and triage as they were', () => {
+    expect(parseCommand('review 3f9a2c1b hostile please').needsTarget).toBe(
+      false,
+    );
+    expect(parseCommand('cancel 3f9a2c1b, not now').needsTarget).toBe(false);
+  });
+});
+
+describe('menus built from an answer', () => {
+  it('keeps commands that differ, even with the same verb', () => {
+    const out = offersFrom(
+      'try `pulse 3d` or `pulse amplified`, then ' +
+        '`approve 3f9a2c1b UNKNOWN` or `approve 3f9a2c1b NOTABLE`',
+    );
+    expect(out.map((o) => o.command)).toEqual([
+      'pulse 3d',
+      'pulse amplified',
+      'approve 3f9a2c1b UNKNOWN',
+      'approve 3f9a2c1b NOTABLE',
+    ]);
+  });
+
+  it('labels an approval by whatever it approves', () => {
+    expect(offersFrom('`approve 3f9a2c1b hostile`')[0].label).toBe(
+      'Approve the hostile ones in 3f9a2c1b',
+    );
+    expect(offersFrom('`approve 3f9a2c1b likers`')[0].label).toBe(
+      'Approve likers in 3f9a2c1b',
+    );
+    expect(offersFrom('`review 3f9a2c1b hostile`')[0].label).toBe(
+      'Show the hostile ones in 3f9a2c1b, with their words',
+    );
+  });
+
+  it('is not a scan of a list, a starter pack or a feed', () => {
+    // Read as a post, a list would put its members among the people who
+    // engaged with it.
+    const POST = 'https://bsky.app/profile/a.bsky.social/post/3abc';
+    for (const uri of [
+      'at://did:plc:abc/app.bsky.graph.list/3abc',
+      'at://did:plc:abc/app.bsky.graph.starterpack/3abc',
+      'at://did:plc:abc/app.bsky.feed.generator/hot',
+    ]) {
+      expect(parsePostScan(uri), uri).toBe(null);
+      expect(parsePostScan('', { embedUri: uri }), uri).toBe(null);
+      expect(parsePostScan(`${uri} ${POST}`), uri).toBe(POST);
+    }
+  });
+
+  it('clamps the window to what a digest reads', () => {
+    // A menu built from this names the window, so it must be the one that ran.
+    expect(parseCommand('pulse 30d').hours).toBe(168);
+    expect(parseCommand('pulse 9999').hours).toBe(168);
+  });
+
+  it('leaves the spacing of the rest of the answer alone', () => {
+    const sample = [{ n: 1, url: 'https://bsky.app/profile/a.test/post/3aaa' }];
+    const { text } = citationsIn('Hostile: 3  (aimed at a person) [1]', sample);
+    expect(text).toBe('Hostile: 3  (aimed at a person) [1]');
   });
 });

@@ -1,12 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   trustScore,
   assignBand,
   distanceFrom,
   summarise,
+  createScorer,
   DEFAULT_THRESHOLDS,
 } from './score.js';
 import { referenceFrom } from './precompute.js';
+import { ME_DID } from '../../config.js';
 
 describe('assignBand', () => {
   it('lets a protected reason beat every other signal', () => {
@@ -71,6 +73,14 @@ describe('trustScore', () => {
     });
     expect(max).toBeLessThanOrEqual(99);
     expect(trustScore({})).toBeGreaterThanOrEqual(0);
+  });
+
+  it('counts no tenure for a missing, unparseable or future createdAt', () => {
+    const base = { vouches: 2, followers: 1000 };
+    const none = trustScore({ ...base, ageDays: null });
+    expect(trustScore({ ...base, ageDays: NaN })).toBe(none);
+    expect(trustScore({ ...base, ageDays: -5000 })).toBe(none);
+    expect(none).toBe(trustScore({ ...base, ageDays: 0 }));
   });
 
   it('gives a mutual more weight than a one-way follower', () => {
@@ -157,5 +167,192 @@ describe('summarise', () => {
     const s = summarise(harvest, new Map(), { excludeSelf: 'did:plc:me' });
     expect(s.rows).toHaveLength(3);
     expect(s.totals.byBand.UNKNOWN).toBe(3);
+  });
+
+  it('carries the kinds the harvest could not read', () => {
+    const s = summarise(
+      { ...harvest, truncated: true, unread: [{ kind: 'like', count: 900 }] },
+      scores,
+    );
+    expect(s.truncated).toBe(true);
+    expect(s.unread).toEqual([{ kind: 'like', count: 900 }]);
+  });
+});
+
+describe('createScorer against the AppView', () => {
+  const FRIEND = 'did:plc:friend';
+  const BIG = 'did:plc:big';
+  const GONE = 'did:plc:gone';
+
+  /** An AppView whose answers are scripted per endpoint, in order. */
+  function appview({ profiles = [], relationships = [] } = {}) {
+    const script = { getProfiles: profiles, getRelationships: relationships };
+    const healthy = {
+      getProfiles: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          profiles: [
+            { did: FRIEND, handle: 'friend.test', followersCount: 300 },
+            { did: BIG, handle: 'big.test', followersCount: 50_000 },
+          ],
+        }),
+      }),
+      getRelationships: () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          relationships: [
+            { did: FRIEND, following: 'at://me/follow/1' },
+            { did: BIG },
+          ],
+        }),
+      }),
+    };
+    return vi.fn(async (url) => {
+      const name = /xrpc\/app\.bsky\.\w+\.(\w+)/.exec(url)[1];
+      const next = script[name].shift() ?? 'ok';
+      if (next === 'ok') return healthy[name]();
+      if (next === 'throw') throw new TypeError('fetch failed');
+      return { ok: false, status: next, json: async () => ({}) };
+    });
+  }
+  const scorerWith = (fetchImpl, ref = {}) =>
+    createScorer(ref, { fetchImpl, retryDelaysMs: [0, 0] });
+
+  it("scores dame's own account and the bot's as PROTECTED", async () => {
+    const bot = 'did:plc:bot';
+    const scores = await scorerWith(appview(), { botDid: bot }).score([
+      ME_DID,
+      bot,
+      BIG,
+    ]);
+    expect(scores.get(ME_DID)).toMatchObject({
+      band: 'PROTECTED',
+      protectedReason: 'your own account',
+    });
+    expect(scores.get(bot)).toMatchObject({
+      band: 'PROTECTED',
+      protectedReason: 'this bot',
+    });
+    expect(scores.get(BIG).band).toBe('NOTABLE');
+  });
+
+  it("finds the bot from the list's repo when it is not passed", async () => {
+    vi.stubEnv('MOD_LIST_URI', 'at://did:plc:envbot/app.bsky.graph.list/3l');
+    try {
+      const scores = await scorerWith(appview()).score(['did:plc:envbot']);
+      expect(scores.get('did:plc:envbot').protectedReason).toBe('this bot');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('scores live accounts from a healthy answer', async () => {
+    const scores = await scorerWith(appview()).score([FRIEND, BIG, GONE]);
+    expect(scores.get(FRIEND)).toMatchObject({
+      band: 'PROTECTED',
+      missing: false,
+    });
+    expect(scores.get(BIG)).toMatchObject({ band: 'NOTABLE', missing: false });
+    // Left out of a profiles answer that did come back: really gone.
+    expect(scores.get(GONE).missing).toBe(true);
+  });
+
+  it('reads a big scan a few batches at a time, and scores every account', async () => {
+    const dids = Array.from(
+      { length: 400 },
+      (_, i) => `did:plc:many${String(i).padStart(4, '0')}`,
+    );
+    let live = 0;
+    let peak = 0;
+    const fetchImpl = vi.fn(async (url) => {
+      live += 1;
+      peak = Math.max(peak, live);
+      await new Promise((r) => setTimeout(r, 2));
+      live -= 1;
+      const u = new URL(url);
+      if (u.pathname.endsWith('getProfiles')) {
+        const profiles = u.searchParams.getAll('actors').map((did) => ({
+          did,
+          handle: `${did.slice(-4)}.test`,
+          followersCount: 10,
+        }));
+        return { ok: true, json: async () => ({ profiles }) };
+      }
+      const relationships = u.searchParams
+        .getAll('others')
+        .map((did) => ({ did, following: false, followedBy: false }));
+      return { ok: true, json: async () => ({ relationships }) };
+    });
+    const scores = await scorerWith(fetchImpl).score(dids);
+    expect(scores.size).toBe(400);
+    expect(
+      [...scores.values()].every((s) => !s.missing && s.band === 'UNKNOWN'),
+    ).toBe(true);
+    // 16 profile batches and 14 relationship batches, never all at once.
+    expect(fetchImpl).toHaveBeenCalledTimes(30);
+    expect(peak).toBeGreaterThan(2);
+    expect(peak).toBeLessThanOrEqual(12);
+  });
+
+  it('scores nothing when one batch of many cannot be read', async () => {
+    const dids = Array.from(
+      { length: 100 },
+      (_, i) => `did:plc:fail${String(i).padStart(4, '0')}`,
+    );
+    const fetchImpl = vi.fn(async (url) => {
+      const u = new URL(url);
+      if (
+        u.pathname.endsWith('getProfiles') &&
+        u.searchParams.getAll('actors').includes('did:plc:fail0060')
+      ) {
+        return { ok: false, status: 400, json: async () => ({}) };
+      }
+      const key = u.pathname.endsWith('getProfiles')
+        ? 'profiles'
+        : 'relationships';
+      return { ok: true, json: async () => ({ [key]: [] }) };
+    });
+    await expect(scorerWith(fetchImpl).score(dids)).rejects.toThrow(
+      /nothing was scored/,
+    );
+  });
+
+  it('asks again after a rate limit or a server error', async () => {
+    const fetchImpl = appview({
+      profiles: [429, 503],
+      relationships: ['throw'],
+    });
+    const scores = await scorerWith(fetchImpl).score([FRIEND, BIG]);
+    expect(scores.get(FRIEND).band).toBe('PROTECTED');
+    expect(scores.get(BIG)).toMatchObject({ band: 'NOTABLE', missing: false });
+  });
+
+  it('throws rather than scoring a failed profiles batch as strangers with no profile', async () => {
+    // Read as an empty answer, a 429 would make a 50,000-follower account
+    // UNKNOWN and every account in the batch "gone".
+    const fetchImpl = appview({ profiles: [429, 429, 429] });
+    await expect(scorerWith(fetchImpl).score([FRIEND, BIG])).rejects.toThrow(
+      /429.*nothing was scored/,
+    );
+  });
+
+  it('throws rather than reading a failed follow check as "you do not follow them"', async () => {
+    // The friend is followed since the snapshot, so only the live
+    // relationship protects them.
+    const fetchImpl = appview({ relationships: [500, 502, 504] });
+    await expect(scorerWith(fetchImpl).score([FRIEND])).rejects.toThrow(
+      /nothing was scored/,
+    );
+  });
+
+  it('does not retry an answer that will not change', async () => {
+    const fetchImpl = appview({ profiles: [400] });
+    await expect(scorerWith(fetchImpl).score([FRIEND])).rejects.toThrow(/400/);
+    const profileCalls = fetchImpl.mock.calls.filter(([u]) =>
+      u.includes('getProfiles'),
+    );
+    expect(profileCalls).toHaveLength(1);
   });
 });

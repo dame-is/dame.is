@@ -30,7 +30,7 @@ import {
 import { referenceFrom } from '../../src/lib/moderation/precompute.js';
 import { pulse } from '../../src/lib/moderation/pulse.js';
 import { select, selectAll } from './modDb.js';
-import { listUri } from './listWrite.js';
+import { listUri, ownerOf } from './listWrite.js';
 import { graphFacts, listedView, blockersView } from './graphFacts.js';
 
 /**
@@ -92,6 +92,10 @@ export async function loadReference() {
         blockers: blockersView(),
       }),
       thresholds,
+      // The moderator account, scored PROTECTED like dame's own. Taken from
+      // the list's repo, which is the bot's, so it holds where MOD_LIST_URI
+      // is unset (Vercel) and listUri() falls back.
+      botDid: ownerOf(list),
     },
   };
 }
@@ -110,10 +114,13 @@ export async function loadReference() {
 export function makeIo({ ref, takenAt, pulseBudgetMs = 25_000 }) {
   const scorer = createScorer(ref);
   return {
-    async preflight(link) {
-      const target = await resolveTarget(link);
-      const harvest = await harvestPost(target.uri);
-      const scores = await scorer.score(harvest.participants.map((p) => p.did));
+    async preflight(link, { signal } = {}) {
+      const target = await resolveTarget(link, { signal });
+      const harvest = await harvestPost(target.uri, { signal });
+      const scores = await scorer.score(
+        harvest.participants.map((p) => p.did),
+        { signal },
+      );
       const summary = summarise(harvest, scores, { excludeSelf: ME_DID });
       return {
         target,

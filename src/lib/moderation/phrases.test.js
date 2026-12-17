@@ -129,3 +129,15 @@ describe('worthAcking', () => {
     }
   });
 });
+
+describe('names that are not ours', () => {
+  it('reads a prototype name as no match', () => {
+    // An action or a nudge kind is looked up by name, so "constructor" must
+    // not reach Object.prototype.
+    const ack = ackFor({ action: 'constructor' }, { rng: () => 0 });
+    expect(typeof ack).toBe('string');
+    expect(ack).not.toMatch(/function|\[object/);
+    expect(typeof nudge('toString', () => 0)).toBe('string');
+    expect(nudge('toString', () => 0)).toBe(nudge('actor', () => 0));
+  });
+});

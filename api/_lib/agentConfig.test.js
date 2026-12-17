@@ -148,6 +148,43 @@ describe('clampLimits', () => {
     const { clampLimits } = await import('./agentConfig.js');
     expect(clampLimits({ historyHours: 0 }).historyHours).toBe(0);
   });
+
+  it('reads null, blank and true or false as missing, not as zero', async () => {
+    // Number(null), Number('') and Number(false) are all 0, which would clamp
+    // maxSteps to one step and turn history off.
+    const { clampLimits, LIMITS } = await import('./agentConfig.js');
+    const fetchImpl = vi.fn().mockResolvedValue(
+      ok({
+        limits: {
+          maxSteps: null,
+          historyHours: null,
+          maxTurns: '',
+          reviewRows: false,
+        },
+      }),
+    );
+    expect((await readFromPds({ fetchImpl })).limits).toEqual(clampLimits({}));
+    expect(clampLimits({ maxTurns: '  ', maxSteps: true })).toMatchObject({
+      maxTurns: LIMITS.maxTurns.def,
+      maxSteps: LIMITS.maxSteps.def,
+    });
+    expect(clampLimits({ maxSteps: '6', historyHours: '0' })).toMatchObject({
+      maxSteps: 6,
+      historyHours: 0,
+    });
+  });
+});
+
+describe('the barePost field', () => {
+  it('only lets barePost be one of its two values', async () => {
+    const author = vi.fn().mockResolvedValue(ok({ barePost: 'author' }));
+    expect((await readFromPds({ fetchImpl: author })).barePost).toBe('author');
+    const other = vi
+      .fn()
+      .mockResolvedValue(ok({ style: 's', barePost: 'everyone' }));
+    expect((await readFromPds({ fetchImpl: other })).barePost).toBe('card');
+    expect(recordFrom({ barePost: 'everyone' }).barePost).toBe('card');
+  });
 });
 
 describe('the model field', () => {
