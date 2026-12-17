@@ -105,6 +105,28 @@ describe('a carried-on approval', () => {
     expect(await dueContinuation({ now: T0 + 10 * RETRY_WAIT_MS })).toBe(null);
   });
 
+  it('is not written back after a stop when only a stored one may move on', async () => {
+    await continueLater(
+      { planId: PLAN, convoId: 'c1', command: 'approve 1c2d3e4f UNKNOWN' },
+      { now: T0 },
+    );
+    expect(
+      await continueLater(
+        { planId: PLAN, convoId: 'c1', command: 'x', added: 500 },
+        { now: T0, onlyIfStored: true },
+      ),
+    ).toBe(true);
+    expect((await continuationFor(PLAN)).added).toBe(500);
+    await stopContinuation(PLAN);
+    expect(
+      await continueLater(
+        { planId: PLAN, convoId: 'c1', command: 'x', added: 500 },
+        { now: T0, onlyIfStored: true },
+      ),
+    ).toBe(false);
+    expect(await continuationFor(PLAN)).toBe(null);
+  });
+
   it('is gone once stopped', async () => {
     await continueLater(
       { planId: PLAN, convoId: 'c1', command: 'approve 1c2d3e4f UNKNOWN' },

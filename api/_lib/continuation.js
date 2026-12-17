@@ -28,16 +28,36 @@ const at = (ms) => new Date(ms).toISOString();
 /**
  * Store or move on the continuation for a plan. `added` is what the batch
  * that just ran added, counted onto what earlier batches did.
+ *
+ * With `onlyIfStored` (the timer, after a batch) it only moves on a row that
+ * is still there, and returns false when there is none: a cancel or an undo
+ * from the hub can delete the row while the batch runs, and writing it back
+ * would carry on a plan dame just stopped.
  */
 export async function continueLater(
   { planId, convoId, command, added = 0, rateLimited = false },
-  { now = Date.now() } = {},
+  { now = Date.now(), onlyIfStored = false } = {},
 ) {
   const [row] =
     (await select('continuation', {
       select: 'added',
       eq: { plan_id: planId },
     })) || [];
+  if (onlyIfStored) {
+    if (!row) return false;
+    // An update, not an upsert, so a delete in between is not undone.
+    await update(
+      'continuation',
+      { eq: { plan_id: planId } },
+      {
+        command,
+        next_at: at(now + (rateLimited ? RATE_LIMIT_WAIT_MS : 0)),
+        added: (row.added ?? 0) + added,
+        failures: 0,
+      },
+    );
+    return true;
+  }
   await upsert('continuation', [
     {
       plan_id: planId,
@@ -48,6 +68,7 @@ export async function continueLater(
       failures: 0,
     },
   ]);
+  return true;
 }
 
 /** A batch failed: try again later, or give up after MAX_FAILURES. */

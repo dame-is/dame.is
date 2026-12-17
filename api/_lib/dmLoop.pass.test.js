@@ -628,6 +628,42 @@ describe('an approval too big for one message', () => {
     expect(plans.applyPlan).toHaveBeenCalledTimes(1);
   });
 
+  it('does not come back when it is stopped while a batch runs', async () => {
+    plans.applyPlan.mockResolvedValueOnce(batch(500, 1200));
+    const { chat, sent } = chatOver([msg('m1', 'approve 1c2d3e4f UNKNOWN')]);
+    await pass(chat, { carryOn: true });
+    expect(fake.rows('continuation')).toHaveLength(1);
+    const before = sent.length;
+
+    // An undo from the hub lands while the next batch is writing.
+    const { stopContinuation } = await import('./continuation.js');
+    plans.applyPlan.mockImplementationOnce(async () => {
+      await stopContinuation(PLAN_ID);
+      return batch(500, 700);
+    });
+    const writeAgent = { session: { did: BOT } };
+    const out = await runContinuation({ chat, writeAgent });
+    expect(out).toMatchObject({ done: true, added: 500 });
+    expect(fake.rows('continuation')).toEqual([]);
+    expect(await runContinuation({ chat, writeAgent })).toBe(null);
+    expect(plans.applyPlan).toHaveBeenCalledTimes(2);
+    expect(sent.length).toBe(before);
+  });
+
+  it('says nothing is done for a plan stopped during its last batch', async () => {
+    plans.applyPlan.mockResolvedValueOnce(batch(500, 200));
+    const { chat, sent } = chatOver([msg('m1', 'approve 1c2d3e4f UNKNOWN')]);
+    await pass(chat, { carryOn: true });
+    const before = sent.length;
+    const { stopContinuation } = await import('./continuation.js');
+    plans.applyPlan.mockImplementationOnce(async () => {
+      await stopContinuation(PLAN_ID);
+      return batch(200, 0);
+    });
+    await runContinuation({ chat, writeAgent: { session: { did: BOT } } });
+    expect(sent.length).toBe(before);
+  });
+
   it('tells the agent the same, so both paths carry on alike', async () => {
     const seen = [];
     op.operate = async (args) => {

@@ -110,6 +110,7 @@ import {
 } from './bulkPlan.js';
 import {
   continueLater,
+  continuationFor,
   dueContinuation,
   retryLater,
   stopContinuation,
@@ -2186,8 +2187,11 @@ export async function runContinuation({
     return { planId: row.plan_id, done: gaveUp, added: 0 };
   }
   const added = carriedCount(out);
+  // A cancel or an undo (from the hub, say) can stop this while the batch
+  // runs. Then nothing goes on, and no "done" goes out for a plan dame
+  // stopped.
   if (out.ok && out.remaining > 0) {
-    await continueLater(
+    const kept = await continueLater(
       {
         planId: row.plan_id,
         convoId: row.convo_id,
@@ -2195,10 +2199,24 @@ export async function runContinuation({
         added,
         rateLimited: Boolean(out.rateLimited),
       },
-      { now },
+      { now, onlyIfStored: true },
     );
+    if (!kept) {
+      log('A carried-on approval was stopped during its batch', {
+        plan: code,
+        added,
+      });
+      return { planId: row.plan_id, done: true, added };
+    }
     log('Carried an approval on', { plan: code, added, left: out.remaining });
     return { planId: row.plan_id, done: false, added };
+  }
+  if (!(await continuationFor(row.plan_id))) {
+    log('A carried-on approval was stopped during its batch', {
+      plan: code,
+      added,
+    });
+    return { planId: row.plan_id, done: true, added };
   }
   await stopContinuation(row.plan_id);
   const total = row.added + added;
