@@ -41,7 +41,10 @@ export function sanitiseField(value, { max = 64 } = {}) {
     .replace(/\s+/g, ' ')
     .trim();
   if (!flat) return '—';
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  // Counted in code points, so a cut never lands inside a surrogate pair and
+  // leaves half an emoji.
+  const chars = Array.from(flat);
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : flat;
 }
 
 /** How this account stands to dame, in words rather than three booleans. */
@@ -95,22 +98,36 @@ export function variablesFor(account) {
  * An unknown {placeholder} is left alone rather than blanked, so a typo in the
  * portal shows up in the output instead of silently deleting a line.
  */
-export function renderReport(
-  account,
-  { template = DEFAULT_REPORT_TEMPLATE } = {},
-) {
-  const vars = variablesFor(account);
-  return String(template).replace(/\{(\w+)\}/g, (whole, key) =>
-    key in vars ? sanitiseField(vars[key]) : whole,
+export function renderReport(account, { template } = {}) {
+  return fill(template, DEFAULT_REPORT_TEMPLATE, variablesFor(account), 64);
+}
+
+/**
+ * Fill `template` from `vars`. A blank template falls back to the default,
+ * since an empty report helps nobody. Own keys only, so a {constructor} typed
+ * into the portal stays as typed rather than reaching Object.prototype.
+ */
+function fill(template, fallback, vars, max) {
+  return String(template || fallback).replace(/\{(\w+)\}/g, (whole, key) =>
+    Object.hasOwn(vars, key) ? sanitiseField(vars[key], { max }) : whole,
   );
 }
 
 /**
- * What dame can do about this account, as parseable commands.
- *
- * PROTECTED gets no add option. The write would refuse it anyway, and a button
- * that exists to be rejected is worse than no button.
+ * How a menu names an account. A missing handle, or one that does not verify
+ * ("handle.invalid"), cannot be resolved, so those use the bare DID.
  */
+function actorRef(a) {
+  return a.handle && a.handle !== 'handle.invalid' ? `@${a.handle}` : a.did;
+}
+
+/**
+ * How a write in a menu names an account: by DID. A menu is pressed up to 30
+ * minutes after it is shown, and a handle resolved then can point at someone
+ * else by that time.
+ */
+const writeRef = (a) => a.did || actorRef(a);
+
 /**
  * What this thing can do, said out loud.
  *
@@ -152,7 +169,7 @@ export function helpText({ canWrite = true } = {}) {
     '  approve <code> UNKNOWN    add that band only',
     '  block @handle             add one account to the list',
     '  unblock @handle           take them back off',
-    '  undo                      reverse the last batch',
+    '  undo                      take back the last change when it was an add',
   ];
   const tail = [
     '',
@@ -161,15 +178,22 @@ export function helpText({ canWrite = true } = {}) {
   return [...reads, ...(canWrite ? writes : []), ...tail].join('\n');
 }
 
+/**
+ * What dame can do about this account, as parseable commands.
+ *
+ * PROTECTED gets no add option. The write would refuse it anyway, and a button
+ * that exists to be rejected is worse than no button.
+ */
 export function actionsFor(account) {
-  const at = `@${account.handle || account.did}`;
+  const at = actorRef(account);
+  const did = writeRef(account);
   const out = [];
   if (!account.protectedReason) {
-    out.push({ label: `Add ${at} to the list`, command: `list add ${at}` });
+    out.push({ label: `Add ${at} to the list`, command: `list add ${did}` });
   }
   out.push({
     label: `Remove ${at} from the list`,
-    command: `list remove ${at}`,
+    command: `list remove ${did}`,
   });
   // The way to LEARN something before acting. The band answers "who would
   // notice if I blocked them" and says nothing at all about conduct, which is
@@ -201,6 +225,48 @@ export const DEFAULT_PLAN_TEMPLATE = [
   'If you add all: {cost}',
 ].join('\n');
 
+/**
+ * What a cut harvest means for the numbers above it. The harvest is cut when
+ * a source hits the page cap, never answers, or is one of too many unfamiliar
+ * kinds to page.
+ */
+const CUT_SHORT =
+  'not every engagement was read, so these counts cover part of the post';
+
+/** Engagement kinds as a reply names them, one and many. */
+const KIND_NAMES = {
+  like: ['like', 'likes'],
+  repost: ['repost', 'reposts'],
+  reply: ['reply', 'replies'],
+  threadReply: ['reply in the thread', 'replies in the thread'],
+  quote: ['quote', 'quotes'],
+  gate: ['reply setting', 'reply settings'],
+  other: ['other engagement', 'other engagements'],
+};
+
+/**
+ * What a harvest could not read, as words: "900 likes, 12 other
+ * engagements". Empty when it read everything it found.
+ */
+export function unreadText(unread) {
+  return (unread || [])
+    .map(({ kind, count }) => {
+      const [one, many] = Object.hasOwn(KIND_NAMES, kind ?? '')
+        ? KIND_NAMES[kind]
+        : KIND_NAMES.other;
+      return `${Number(count || 0).toLocaleString('en-US')} ${count === 1 ? one : many}`;
+    })
+    .join(', ');
+}
+
+/** Why a scan is cut short, with what went unread when that is known. */
+function cutShort(plan) {
+  const missing = unreadText(plan.unread);
+  return missing
+    ? `not every engagement was read (${missing} could not be), so these counts cover part of the post`
+    : CUT_SHORT;
+}
+
 /** Every variable a post-scan template may use. */
 export function planVariablesFor(plan) {
   const byBand = plan.byBand || {};
@@ -224,21 +290,32 @@ export function planVariablesFor(plan) {
     participants: plan.total,
     engagements: engagements || '—',
     needsLook: needsLook || 'none',
-    truncated: plan.truncated ? 'yes, the harvest hit a page cap' : 'no',
+    truncated: plan.truncated ? `yes, ${cutShort(plan)}` : 'no',
     cost: plan.cost || '',
     ...byBand,
   };
 }
 
-/** Fill the post-scan template. Unknown placeholders survive, as above. */
-export function renderPlanReport(
-  plan,
-  { template = DEFAULT_PLAN_TEMPLATE } = {},
-) {
-  const vars = planVariablesFor(plan);
-  return String(template).replace(/\{(\w+)\}/g, (whole, key) =>
-    key in vars ? sanitiseField(vars[key], { max: 120 }) : whole,
+/**
+ * Fill the post-scan template. Unknown placeholders survive, as above.
+ *
+ * A cut harvest gets a line of its own, because "UNKNOWN: 5,800" from a viral
+ * post otherwise reads as everyone who engaged. The template has no
+ * conditionals and "Cut short: no" on every scan is a line nobody reads, so
+ * the line is added only when it is true, unless the template places
+ * {truncated} itself.
+ */
+export function renderPlanReport(plan, { template } = {}) {
+  const body = fill(
+    template,
+    DEFAULT_PLAN_TEMPLATE,
+    planVariablesFor(plan),
+    120,
   );
+  if (!plan.truncated || String(template || '').includes('{truncated}')) {
+    return body;
+  }
+  return `${body}\n\nCut short: ${cutShort(plan)}.`;
 }
 
 /**
@@ -258,11 +335,11 @@ export function planActions(plan) {
   // dame is the one who WROTE it. PROTECTED gets no add option here for the
   // same reason it gets none in actionsFor.
   const author = plan.author;
-  const at = author ? `@${author.handle || author.did}` : null;
+  const at = author ? actorRef(author) : null;
   if (at && !author.protectedReason) {
     out.push({
       label: `Add the author ${at} to the list`,
-      command: `list add ${at}`,
+      command: `list add ${writeRef(author)}`,
     });
   }
   if (at) {
@@ -283,24 +360,36 @@ export function planActions(plan) {
     });
   }
 
-  if (byBand.UNKNOWN) {
+  // An add is counted by who it could still add, as the cost line counts it.
+  // The write skips anyone already on the list, so on a second scan of a post
+  // "Add the 300" would add 10. The review shows every scored account in the
+  // plan, listed or not, so its count stays the whole plan's.
+  const canAdd = plan.fresh?.byBand || byBand;
+  const addTotal = plan.fresh?.total ?? plan.total - (byBand.PROTECTED || 0);
+  const namedIn = (counts) =>
+    Object.entries(counts)
+      .filter(([b, n]) => b !== 'UNKNOWN' && b !== 'PROTECTED' && n)
+      .reduce((t, [, n]) => t + n, 0);
+
+  if (canAdd.UNKNOWN) {
     out.push({
-      label: `Add the ${byBand.UNKNOWN} UNKNOWN accounts`,
+      label: `Add the ${canAdd.UNKNOWN} UNKNOWN accounts`,
       command: `approve ${plan.code} UNKNOWN`,
     });
   }
-  const named = Object.entries(byBand)
-    .filter(([b, n]) => b !== 'UNKNOWN' && b !== 'PROTECTED' && n)
-    .reduce((t, [, n]) => t + n, 0);
+  const named = namedIn(byBand);
   if (named) {
     out.push({
       label: `Show me the ${named} that need a look`,
       command: `review ${plan.code}`,
     });
+  }
+  // Without a named band left to add, "Add all" is the UNKNOWN option again.
+  if (namedIn(canAdd)) {
     out.push({
-      label: `Add all ${plan.total - (byBand.PROTECTED || 0)}, every band`,
-      command: `approve ${plan.code} ${Object.keys(byBand)
-        .filter((b) => b !== 'PROTECTED' && byBand[b])
+      label: `Add all ${addTotal}, every band`,
+      command: `approve ${plan.code} ${Object.keys(canAdd)
+        .filter((b) => b !== 'PROTECTED' && canAdd[b])
         .join(',')}`,
     });
   }

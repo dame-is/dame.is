@@ -46,6 +46,12 @@ export function listLink() {
   return adminUrl({ tab: 'list' });
 }
 
+// Record keys and DIDs as atproto defines them. Anything else is not a post
+// this code can link to: a key of "." or "..", or one with a space or a
+// slash, would make a URL that opens something else.
+const POST_URI =
+  /^at:\/\/(did:[a-z]+:[a-zA-Z0-9._:%-]+)\/app\.bsky\.feed\.post\/(?!\.\.?$)([a-zA-Z0-9._:~-]{1,512})$/;
+
 /**
  * The bsky.app URL for an at:// post URI.
  *
@@ -54,9 +60,7 @@ export function listLink() {
  * Returns null rather than a broken link for anything that is not a post.
  */
 export function postWebUrl(atUri, { handle = null } = {}) {
-  const m = /^at:\/\/(did:[^/]+)\/app\.bsky\.feed\.post\/([^/?#]+)$/.exec(
-    String(atUri ?? ''),
-  );
+  const m = POST_URI.exec(String(atUri ?? ''));
   if (!m) return null;
   // A handle when there is one, because a link in a DM is read by a person and
   // `bsky.app/profile/did:plc:3guzz.../post/...` tells them nothing about whose
@@ -66,12 +70,14 @@ export function postWebUrl(atUri, { handle = null } = {}) {
   //
   // Constrained to the DNS shape a handle actually is, so nothing that could
   // carry a path separator or a query gets rendered into a URL this account
-  // then marks as tappable.
-  const who = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/i.test(
-    String(handle ?? ''),
-  )
-    ? String(handle).toLowerCase()
-    : m[1];
+  // then marks as tappable. `handle.invalid`, which the AppView reports for a
+  // handle that no longer resolves, falls back to the DID.
+  const h = String(handle ?? '');
+  const who =
+    /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/i.test(h) &&
+    !/\.invalid$/i.test(h)
+      ? h.toLowerCase()
+      : m[1];
   return `https://bsky.app/profile/${who}/post/${m[2]}`;
 }
 
@@ -107,7 +113,11 @@ export function ownLinkFacets(text, { allow = [] } = {}) {
   // this file is about. So the caller passes the exact URLs it built, from the
   // URIs the digest tool actually returned, and nothing else is matched. The
   // set is per message and computed from a tool result, never from prose.
-  const exact = [...new Set(allow.filter(Boolean).map(String))];
+  //
+  // Longest first, so a URL that is a prefix of another cannot take its range.
+  const exact = [...new Set((allow || []).filter(Boolean).map(String))].sort(
+    (a, b) => b.length - a.length,
+  );
   const patterns = [OWN_LINK];
   if (exact.length) {
     patterns.push(

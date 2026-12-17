@@ -4,6 +4,8 @@ import {
   parseQuick,
   isYes,
   isNo,
+  isBareYes,
+  bareEmoji,
   parseCardWords,
   parseMemoryCommand,
   parseWatchCommand,
@@ -188,5 +190,167 @@ describe('approving by what people did', () => {
     expect(parseCommand('approve 1c2d3e4f UNKNOWN')).toMatchObject({
       kinds: [],
     });
+  });
+});
+
+// Ported from bluesky-mod, where these were fixed first.
+describe('answers, notes and watches, as people type them', () => {
+  it('reads a thumb in any skin tone, or with the emoji selector', () => {
+    // A keyboard set to a skin tone sends one on every thumbs-up.
+    for (const t of ['👍🏽', '👍🏻', '👍\u{FE0F}', '👌🏿', '✅\u{FE0F}']) {
+      expect(isYes(t)).toBe(true);
+      expect(isBareYes(t)).toBe(true);
+    }
+    for (const t of ['👎🏾', '👎\u{FE0F}']) expect(isNo(t)).toBe(true);
+    expect(isNo('👍🏽')).toBe(false);
+    expect(isNo('don\u2019t')).toBe(true);
+    expect(bareEmoji('👍🏽')).toBe('👍');
+    expect(bareEmoji('👎\u{FE0F}')).toBe('👎');
+    expect(bareEmoji(undefined)).toBe('');
+  });
+
+  it('keeps "continue" a yes, but not a bare one', () => {
+    // "continue" answers the question an approval asks when it stops at its
+    // cap. With nothing open, it is not a yes to whatever was said last.
+    for (const t of ['continue', 'carry on', 'the rest', 'do both']) {
+      expect(isYes(t), t).toBe(true);
+      expect(isBareYes(t), t).toBe(false);
+    }
+  });
+
+  it("keeps the owner's words, and reads questions as questions", () => {
+    expect(
+      parseMemoryCommand('remember: never block people who only liked'),
+    ).toEqual({
+      action: 'remember',
+      text: 'never block people who only liked',
+    });
+    expect(parseMemoryCommand('remember that CONNECTED means ask me')).toEqual({
+      action: 'remember',
+      text: 'CONNECTED means ask me',
+    });
+    expect(parseMemoryCommand('remember when we blocked them?')).toBe(null);
+    expect(parseMemoryCommand('forget 2')).toEqual({
+      action: 'forget',
+      index: 2,
+      text: null,
+    });
+    expect(parseMemoryCommand('forget about the likers thing')).toEqual({
+      action: 'forget',
+      index: null,
+      text: 'the likers thing',
+    });
+    expect(parseMemoryCommand('what do you remember?')).toEqual({
+      action: 'recall',
+    });
+    expect(parseMemoryCommand('remembering is hard')).toBe(null);
+  });
+
+  it('does not read "forget that" as a note to drop', () => {
+    // It means "never mind". Read as a search, "that" would match a note such
+    // as "never block accounts that only liked" and remove it.
+    for (const t of [
+      'forget that',
+      'forget this.',
+      'forget it!',
+      'forget about it',
+      'forget that one',
+      'forget all of it',
+      'forget everything',
+    ]) {
+      expect(parseMemoryCommand(t), t).toBe(null);
+    }
+    expect(parseMemoryCommand('forget that likers note')).toEqual({
+      action: 'forget',
+      index: null,
+      text: 'likers note',
+    });
+  });
+
+  it('does not save "remember this" as a note', () => {
+    // It means keep this post or person in mind, which is the agent's.
+    // Saved, "this" would be listed in every later turn's prompt.
+    for (const t of [
+      'remember this',
+      'remember this.',
+      'remember that',
+      'remember that!',
+      'remember him',
+      'remember this post',
+      'remember that post',
+      'remember this one',
+      'remember this guy',
+    ]) {
+      expect(parseMemoryCommand(t), t).toBe(null);
+    }
+    expect(parseMemoryCommand('remember this: skip likers')).toEqual({
+      action: 'remember',
+      text: 'this: skip likers',
+    });
+    // A colon makes a note whatever it holds.
+    expect(parseMemoryCommand('remember: this')).toEqual({
+      action: 'remember',
+      text: 'this',
+    });
+  });
+
+  it('leaves a question with an instruction after it to the agent', () => {
+    expect(
+      parseMemoryCommand('remember the post I sent earlier? add the quoters'),
+    ).toBe(null);
+    // With a colon it is plainly a note, question mark or not.
+    expect(
+      parseMemoryCommand('remember: ignore anyone who only replies "why?"'),
+    ).toEqual({
+      action: 'remember',
+      text: 'ignore anyone who only replies "why?"',
+    });
+  });
+
+  it('watches only a post, never a list or a feed', () => {
+    const list = 'at://did:plc:abc/app.bsky.graph.list/3abc';
+    expect(parseWatchCommand(`watch ${list}`)).toMatchObject({
+      action: 'watch',
+      target: null,
+    });
+    expect(parseWatchCommand('watch this', { embedUri: list })).toMatchObject({
+      action: 'watch',
+      target: null,
+    });
+  });
+
+  it('keeps a list or a feed named in "stop watching", so no watch matches it', () => {
+    // A null target stops the newest watch, which is not what was named.
+    const list = 'at://did:plc:abc/app.bsky.graph.list/3abc';
+    const feed = 'at://did:plc:abc/app.bsky.feed.generator/hot';
+    expect(parseWatchCommand(`stop watching ${list}`)).toEqual({
+      action: 'unwatch',
+      target: list,
+    });
+    expect(parseWatchCommand('stop watching', { links: [feed] })).toEqual({
+      action: 'unwatch',
+      target: feed,
+    });
+    expect(parseWatchCommand('unwatch this', { embedUri: list })).toEqual({
+      action: 'unwatch',
+      target: list,
+    });
+    expect(parseWatchCommand(`stop watching ${POST}`)).toEqual({
+      action: 'unwatch',
+      target: POST,
+    });
+  });
+
+  it('does not auto-block when told not to', () => {
+    expect(
+      parseWatchCommand("watch this but don't block anyone", {
+        embedUri: POST,
+      }),
+    ).toMatchObject({ action: 'watch', auto: false });
+    expect(
+      parseWatchCommand('watch this and block anyone hostile', {
+        embedUri: POST,
+      }),
+    ).toMatchObject({ action: 'watch', auto: true });
   });
 });

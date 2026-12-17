@@ -22,6 +22,7 @@
 //   THE POST CARD. A post with no words gets one compact summary and answers to
 //   words -- author, likers, unknowns, everyone, hostile -- instead of numbers.
 
+import { unreadText } from '../../src/lib/moderation/report.js';
 import { select, upsert } from './modDb.js';
 
 export const REACTION = { working: '👀', done: '✅', failed: '❌' };
@@ -102,7 +103,10 @@ export async function savePending(
   ]);
 }
 
-/** The live question for this convo, or null. */
+/**
+ * The live question for this convo, or null. A question whose age cannot be
+ * read counts as expired: a "yes" should never run something stale.
+ */
 export async function readPending(convoId, { now = Date.now() } = {}) {
   const rows = await select('dm_choice', {
     select: 'pending',
@@ -110,7 +114,11 @@ export async function readPending(convoId, { now = Date.now() } = {}) {
   }).catch(() => []);
   const p = rows?.[0]?.pending;
   if (!p?.commands?.length) return null;
-  if (now - Date.parse(p.created_at) > PENDING_TTL_MS) return null;
+  // A question dated more than a few minutes ahead was stored while the
+  // clock ran fast, and counts as expired rather than live until it catches
+  // up. NaN, an unreadable time, is expired too.
+  const age = now - Date.parse(p.created_at);
+  if (!(age >= -5 * 60_000 && age <= PENDING_TTL_MS)) return null;
   return p;
 }
 
@@ -237,17 +245,34 @@ export function renderCard(plan, { choices = cardChoices(plan) } = {}) {
     lines.push(`@${a.handle || a.did} (${facts.join(', ')}) wrote this.`);
   }
   const e = plan.engagements || {};
+  // A direct reply to a thread's first post links to it as both parent and
+  // root, so it is counted under `reply` and `threadReply`. On a first post
+  // every reply has it as root; on a post deeper in a thread none do. The
+  // larger count is the number of replies either way, where the sum counted
+  // each reply twice.
+  const replies = Math.max(e.reply || 0, e.threadReply || 0);
   const parts = [
     e.like && plural(e.like, 'like', 'likes'),
     e.repost && plural(e.repost, 'repost', 'reposts'),
     e.quote && plural(e.quote, 'quote', 'quotes'),
-    (e.reply || e.threadReply) &&
-      plural((e.reply || 0) + (e.threadReply || 0), 'reply', 'replies'),
+    replies && plural(replies, 'reply', 'replies'),
   ].filter(Boolean);
+  // A card that leaves out "likers" because the likes could not be read says
+  // why, and any cut harvest says the counts are partial.
+  const missing = unreadText(plan.unread);
   if (plan.total) {
     lines.push(
       `${plural(plan.total, 'account', 'accounts')} engaged${parts.length ? `: ${parts.join(', ')}` : ''}.`,
     );
+    if (missing) {
+      lines.push(
+        `I couldn't read ${missing}, so these counts cover part of the post. Send it again to retry.`,
+      );
+    } else if (plan.truncated) {
+      lines.push(
+        'Not every engagement was read, so these counts cover part of the post.',
+      );
+    }
     const b = plan.byBand || {};
     const bands = ['UNKNOWN', 'PERIPHERAL', 'NOTABLE', 'CONNECTED', 'PROTECTED']
       .filter((k) => b[k])
@@ -258,20 +283,37 @@ export function renderCard(plan, { choices = cardChoices(plan) } = {}) {
       plan.blocksYou && `${nf(plan.blocksYou)} already block you`,
     ].filter(Boolean);
     if (known.length) lines.push(`${known.join(', ')}.`);
+  } else if (missing) {
+    lines.push(`I couldn't read ${missing}. Send it again to retry.`);
+  } else if (plan.truncated) {
+    // Nothing failed outright. The cut is a cap, which a retry meets again,
+    // or a source that failed part way, which the harvest does not tell
+    // apart, so there is no retry advice.
+    lines.push('Nobody found so far, and not every engagement was read.');
   } else {
     lines.push('Nobody has engaged with it yet.');
   }
-  const keys = choices.map((o) => o.key);
+  // Only words that do something are shown. The rest are still understood
+  // (see cardChoices).
+  const keys = choices.filter((o) => o.command && !o.hidden).map((o) => o.key);
   if (keys.length) lines.push('', `Reply with: ${keys.join(' · ')}`);
   return lines.join('\n');
 }
 
 /**
  * The words the card answers to, each with the classic command it runs.
- * Only words that would do something: no "likers" on a post nobody liked.
+ *
+ * Only words that would do something are shown: no "likers" on a post nobody
+ * liked. The others are still understood, after the shown ones so a number
+ * still means the same option: one that cannot run carries `unavailable`,
+ * the reason it is not done, and "everyone" on a post where everyone left is
+ * UNKNOWN is `hidden` and runs what "unknowns" runs. So "likers and author",
+ * with the author already listed, adds the likers and says why the author was
+ * left, instead of being read as something the card does not know.
  */
 export function cardChoices(plan) {
   const out = [];
+  const extra = [];
   const a = plan.author;
   // Counts of who an approval could still ADD, when the scan knows them: an
   // engager already on the list is not a reason to offer "everyone".
@@ -279,11 +321,23 @@ export function cardChoices(plan) {
   const e = plan.fresh
     ? { ...plan.engagements, like: plan.fresh.likers }
     : plan.engagements || {};
+  // Written by DID: the card is answered up to 30 minutes later, and a handle
+  // resolved then can belong to someone else. The handle names them only
+  // while it verifies.
   if (a && !a.protectedReason && !a.alreadyListed) {
+    const name =
+      a.handle && a.handle !== 'handle.invalid' ? `@${a.handle}` : a.did;
     out.push({
       key: 'author',
-      label: `Add the author @${a.handle || a.did}`,
-      command: `list add @${a.handle || a.did}`,
+      label: `Add the author ${name}`,
+      command: `list add ${a.did}`,
+    });
+  } else if (a) {
+    extra.push({
+      key: 'author',
+      unavailable: a.protectedReason
+        ? `PROTECTED (${a.protectedReason}), so not added`
+        : 'already on the list',
     });
   }
   if (e.like) {
@@ -291,6 +345,13 @@ export function cardChoices(plan) {
       key: 'likers',
       label: 'Add everyone who liked it',
       command: `approve ${plan.code} likers`,
+    });
+  } else {
+    extra.push({
+      key: 'likers',
+      unavailable: plan.engagements?.like
+        ? 'every liker is already on the list'
+        : 'nobody has liked it',
     });
   }
   if (b.UNKNOWN) {
@@ -309,6 +370,15 @@ export function cardChoices(plan) {
       label: 'Add everyone, every band but PROTECTED',
       command: `approve ${plan.code} ${bands.join(',')}`,
     });
+  } else if (b.UNKNOWN) {
+    extra.push({
+      key: 'everyone',
+      label: `Add the ${b.UNKNOWN} UNKNOWN accounts`,
+      command: `approve ${plan.code} UNKNOWN`,
+      hidden: true,
+    });
+  } else {
+    extra.push({ key: 'everyone', unavailable: 'nobody left to add' });
   }
   if (plan.withText) {
     out.push({
@@ -316,6 +386,11 @@ export function cardChoices(plan) {
       label: 'Read the replies and quotes, add the hostile ones',
       command: `hostile ${plan.code}`,
     });
+  } else {
+    extra.push({
+      key: 'hostile',
+      unavailable: 'no replies or quotes with words to read',
+    });
   }
-  return out;
+  return [...out, ...extra];
 }

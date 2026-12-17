@@ -89,6 +89,10 @@ describe('the web URL for a post', () => {
     expect(postWebUrl('https://bsky.app/profile/x/post/y')).toBe(null);
     expect(postWebUrl('')).toBe(null);
     expect(postWebUrl(null)).toBe(null);
+    // A record key of ".." or one with a space would make a URL that opens
+    // something else.
+    expect(postWebUrl('at://did:plc:abc/app.bsky.feed.post/..')).toBe(null);
+    expect(postWebUrl('at://did:plc:abc/app.bsky.feed.post/a b')).toBe(null);
   });
 });
 
@@ -108,7 +112,17 @@ describe('post links in a digest', () => {
     // Constrained to the DNS shape a handle actually is: nothing that could
     // carry a path separator or a query gets rendered into a URL this account
     // then marks as tappable.
-    for (const bad of ['../../evil', 'a/b', 'no-dot', '', null, 'x?y.com']) {
+    // The AppView reports a broken handle as handle.invalid, which would be a
+    // dead link.
+    for (const bad of [
+      '../../evil',
+      'a/b',
+      'no-dot',
+      '',
+      null,
+      'x?y.com',
+      'handle.invalid',
+    ]) {
       expect(postWebUrl(uri, { handle: bad })).toBe(
         'https://bsky.app/profile/did:plc:abc/post/3xyz',
       );
@@ -157,5 +171,13 @@ describe('the facet allowlist', () => {
         bytes.slice(facet.index.byteStart, facet.index.byteEnd),
       ),
     ).toBe(ours);
+  });
+
+  it('links the longer URL when one allowed URL is a prefix of another', () => {
+    const short = 'https://bsky.app/profile/a.test/post/3aa';
+    const long = `${short}b`;
+    const facets = ownLinkFacets(`see ${long}`, { allow: [short, long] });
+    expect(facets).toHaveLength(1);
+    expect(facets[0].features[0].uri).toBe(long);
   });
 });

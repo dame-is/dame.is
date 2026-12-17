@@ -28,6 +28,7 @@ import { extractTargets } from './target.js';
 import { handleInPostUrl } from './links.js';
 import { authorOf } from './trigger.js';
 import { BANDS } from './score.js';
+import { MAX_WINDOW_HOURS } from './pulse.js';
 
 /**
  * Engagement kinds, as harvest.js labels them.
@@ -76,6 +77,28 @@ export function parseLabel(token) {
 const HANDLE = /^@?([a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+)$/i;
 const DID = /^did:[a-z]+:[a-zA-Z0-9._%-]+$/;
 const PROFILE = /\/profile\/([^/?#\s]+)/;
+const CODE = /^[0-9a-f]{4,36}$/;
+
+/** A token without the punctuation a sentence leaves on it. */
+const bare = (token) => String(token ?? '').replace(/[),.?!:;]+$/, '');
+
+/**
+ * A profile or post link as a client shortens it for display: the path cut
+ * short and "..." added, as in "bsky.app/profile/jo.e...". A whole link never
+ * has "..." after "/profile/", since neither a handle nor a DID holds two dots
+ * in a row.
+ */
+const SHORTENED = /\/profile\/\S*(?:\.\.\.|…)/;
+
+/**
+ * The account one typed word names, or null.
+ *
+ * A shortened link is not read: once bare() strips its dots, what is left of
+ * the handle ("jo.e") can have a handle's shape and would be taken for one.
+ * The link facet holds the whole URL, and the callers read that instead.
+ */
+const typedActor = (token) =>
+  SHORTENED.test(String(token ?? '')) ? null : parseActor(bare(token));
 
 /**
  * The verbs, longest first so "list add" is matched before "list".
@@ -129,6 +152,12 @@ const VERBS = [
 /** Ways of saying "the one you just did" that need no code. */
 const UNDO_LAST = new Set(['last', 'it', 'that', 'this', 'them', 'those']);
 
+/**
+ * A pasted link as its truncated display text ("bsky.app/profile/stra...").
+ * It is neither an account nor a word, and the facets carry what it was.
+ */
+const TRUNCATED = /(\.\.\.|…)|bsky\.app|\/profile\//;
+
 const LINK_FEATURE = 'app.bsky.richtext.facet#link';
 const MENTION_FEATURE = 'app.bsky.richtext.facet#mention';
 
@@ -165,19 +194,40 @@ export function facetMentions(message) {
   return out;
 }
 
+/**
+ * The one account a message's facets name, or null. Two candidates is the
+ * same ambiguity as two typed handles, and is refused for the same reason.
+ */
+function oneFromFacets(links, mentions) {
+  const named = [
+    ...new Set([...mentions, ...links.map(parseActor).filter(Boolean)]),
+  ];
+  return named.length === 1 ? named[0] : null;
+}
+
 /** A handle, DID, or profile URL — as written by dame, not as inferred. */
 export function parseActor(token) {
-  const raw = String(token ?? '').trim();
+  // "@did:..." is how the bot prints an account it has no handle for.
+  const raw = String(token ?? '')
+    .trim()
+    .replace(/^@(?=did:)/, '');
   if (!raw) return null;
   if (DID.test(raw)) return raw;
   const url = raw.match(PROFILE);
   if (url) {
-    const actor = decodeURIComponent(url[1]);
-    return DID.test(actor)
-      ? actor
-      : HANDLE.test(actor)
-        ? actor.toLowerCase()
-        : null;
+    // A stray "%" in a pasted URL makes decodeURIComponent throw, and this
+    // runs on every word of every message.
+    let actor;
+    try {
+      actor = decodeURIComponent(url[1]);
+    } catch {
+      return null;
+    }
+    if (DID.test(actor)) return actor;
+    // HANDLE allows a leading "@", which a profile link can carry when it was
+    // typed by hand; the match drops it.
+    const m = actor.match(HANDLE);
+    return m ? m[1].toLowerCase() : null;
   }
   const m = raw.match(HANDLE);
   return m ? m[1].toLowerCase() : null;
@@ -209,11 +259,7 @@ export function parseCommand(
   // pasted, or the post she shared. Never from anything the analyst read.
   if (verb.action === 'plan') {
     const kind = matched[1].toLowerCase();
-    const target =
-      extractTargets(raw)[0] ||
-      links.find((l) => extractTargets(l).length) ||
-      embedUri ||
-      null;
+    const target = postTargetIn(raw, { embedUri, links });
     return { action: 'plan', kind, target, needsTarget: !target, raw };
   }
 
@@ -283,7 +329,8 @@ export function parseCommand(
       // The unit is looked for in the NEXT token as well as this one, because
       // splitting on whitespace puts "2 days" in two of them -- and a bare "2"
       // read as two hours is a window nobody meant, answered with an almost
-      // empty digest rather than with an error.
+      // empty digest rather than with an error. Clamped to what a digest reads,
+      // so a menu never labels a window longer than the one that ran.
       const win = lower.match(/^(\d{1,4})(h|hr|hrs|hour|hours|d|day|days)?$/);
       if (win) {
         const next = (tokens[i + 1] || '').toLowerCase();
@@ -292,7 +339,7 @@ export function parseCommand(
           (/^(h|hr|hrs|hour|hours|d|day|days)$/.test(next) ? next : '');
         if (!win[2] && unit) i += 1;
         const n = Number(win[1]);
-        hours = /^d/.test(unit) ? n * 24 : n;
+        hours = Math.min(MAX_WINDOW_HOURS, /^d/.test(unit) ? n * 24 : n);
         continue;
       }
       if (/^(said|wrote|written|writing)$/.test(lower)) {
@@ -325,10 +372,23 @@ export function parseCommand(
   }
 
   // `history` names an account or nothing at all, so it never needs a code.
+  // A name it cannot read is asked back rather than dropped: without a name
+  // the reply is the whole record, and a list of other people's changes read
+  // as theirs is a wrong answer about them.
   if (verb.action === 'history') {
-    const tokens = rest.split(/\s+/).filter(Boolean);
-    const actor = tokens.length === 1 ? parseActor(tokens[0]) : null;
-    return { action: 'history', actor, needsTarget: false, raw };
+    const tokens = rest.split(/\s+/).filter((t) => bare(t));
+    if (!tokens.length) {
+      return { action: 'history', actor: null, needsTarget: false, raw };
+    }
+    const actor =
+      (tokens.length === 1 ? typedActor(tokens[0]) : null) ??
+      oneFromFacets(links, mentions);
+    const refusal = actor
+      ? null
+      : `I could not read "${rest.slice(0, 40)}" as an account. ` +
+        'Send "history" with a full handle, a DID or a profile link, ' +
+        'or "history" alone for everything.';
+    return { action: 'history', actor, refusal, needsTarget: !actor, raw };
   }
 
   // UNDO DEFAULTS TO THE LAST THING. Bare `undo` used to parse as "a code I
@@ -346,9 +406,9 @@ export function parseCommand(
   // the most recent plan because a code was mistyped would act on a batch dame
   // did not name, which is the one thing defaulting must not buy.
   if (verb.action === 'undo') {
-    const token = rest.split(/\s+/).filter(Boolean)[0] || '';
-    const code = /^[0-9a-f]{4,36}$/.test(token) ? token.toLowerCase() : null;
-    const last = !code && (!token || UNDO_LAST.has(token.toLowerCase()));
+    const token = bare(rest.split(/\s+/).filter(Boolean)[0]).toLowerCase();
+    const code = CODE.test(token) ? token : null;
+    const last = !code && (!token || UNDO_LAST.has(token));
     return { action: 'undo', code, last, needsTarget: !last && !code, raw };
   }
 
@@ -358,9 +418,13 @@ export function parseCommand(
     verb.action === 'review' ||
     verb.action === 'triage'
   ) {
-    const tokens = rest.split(/[\s,]+/).filter(Boolean);
-    const code = (tokens.shift() || '').toLowerCase();
-    const valid = /^[0-9a-f]{4,36}$/.test(code);
+    const words = rest
+      .split(/[\s,]+/)
+      .map((typed) => ({ typed, token: bare(typed) }))
+      .filter((w) => w.token);
+    const code = (words.shift()?.token || '').toLowerCase();
+    const tokens = words.map((w) => w.token);
+    const valid = CODE.test(code);
     const bands = tokens
       .map((t) => t.toUpperCase())
       .filter((t) => BANDS.includes(t));
@@ -372,7 +436,7 @@ export function parseCommand(
     // decided. It is recorded differently from a band approval, because "you
     // were in a category I approved" and "I looked at your account" are
     // different answers to "why am I on your list".
-    const actors = tokens.map(parseActor).filter(Boolean);
+    const actors = words.map((w) => typedActor(w.typed)).filter(Boolean);
     // "approve <code> likers": only the accounts that engaged that way, out of
     // a scan of everyone. Read from each row's recorded engagement.
     const kinds = [
@@ -382,6 +446,28 @@ export function parseCommand(
           .filter((t) => t !== 'everyone' && Object.hasOwn(KINDS, t)),
       ),
     ];
+    // "asof=<time>": only labels given by then. A watch's digest puts it on
+    // the approval its 👍 runs, so the 👍 adds what the digest counted and
+    // not what later checks labelled.
+    const stamps = tokens
+      .map((t) => t.match(/^asof=(.+)$/i)?.[1])
+      .filter(Boolean)
+      .map(Date.parse);
+    const asOf =
+      stamps.length === 1 && Number.isFinite(stamps[0])
+        ? new Date(stamps[0]).toISOString()
+        : null;
+    const refusal =
+      verb.action === 'approve' && valid
+        ? approvalRefusal(code, {
+            words,
+            bands,
+            labels,
+            actors,
+            kinds,
+            asOf,
+          })
+        : null;
     return {
       action: verb.action,
       code: valid ? code : null,
@@ -391,7 +477,11 @@ export function parseCommand(
       bands: bands.filter((b) => b !== 'PROTECTED'),
       labels,
       actors,
-      needsTarget: !valid,
+      asOf,
+      // Said back instead of acting. Set with needsTarget, so a caller that
+      // only checks needsTarget still adds nobody.
+      refusal,
+      needsTarget: !valid || Boolean(refusal),
       raw,
     };
   }
@@ -400,18 +490,13 @@ export function parseCommand(
   // ambiguous, and the safe reading of an ambiguous instruction to block
   // someone is to refuse it.
   const tokens = rest.split(/\s+/).filter(Boolean);
-  let actor = tokens.length === 1 ? parseActor(tokens[0]) : null;
+  let actor = tokens.length === 1 ? typedActor(tokens[0]) : null;
 
   // The token came out of the DISPLAY text, so a pasted profile link arrives
   // truncated and unresolvable. The facets carry the real thing. Only used when
   // the message names exactly one account: two candidates is the same ambiguity
   // as two typed handles, and is refused for the same reason.
-  if (!actor) {
-    const fromFacets = [
-      ...new Set([...mentions, ...links.map(parseActor).filter(Boolean)]),
-    ];
-    if (fromFacets.length === 1) actor = fromFacets[0];
-  }
+  if (!actor) actor = oneFromFacets(links, mentions);
 
   // AN ATTACHED POST NAMES ITS AUTHOR. Sharing a post from the Bluesky app and
   // captioning it "block" was answered with "name the account and I will do
@@ -468,6 +553,69 @@ export function parseCommand(
   };
 }
 
+/** Words an approval can carry that change nothing about who it adds. */
+const APPROVE_FILLER = new Set([
+  'and',
+  'the',
+  'only',
+  'ones',
+  'accounts',
+  'please',
+  '&',
+  '+',
+]);
+
+/**
+ * Why an approval cannot be read one way, said back to dame, or null.
+ *
+ * An approval names accounts or a group. A group is bands and engagement
+ * kinds ("UNKNOWN likers"), or one tone label, which may be narrowed to bands
+ * ("hostile UNKNOWN" is the hostile ones in UNKNOWN). Anything else is refused
+ * rather than half read: a word with no place may be an exception ("hostile
+ * except @friend"), and dropping it adds the opposite of what was asked. So is
+ * a group whose only band is PROTECTED, which would otherwise widen to every
+ * band.
+ */
+function approvalRefusal(code, { words, bands, labels, actors, kinds, asOf }) {
+  // PROTECTED is dropped from the bands an approval carries, and no bands
+  // means no narrowing, so "hostile PROTECTED" would add the hostile ones in
+  // every other band.
+  if (bands.length && bands.every((b) => b === 'PROTECTED')) {
+    return (
+      'PROTECTED is never added, so I have not added anyone. ' +
+      `Name another band, like "approve ${code} UNKNOWN", or name the accounts.`
+    );
+  }
+  const unplaced = words.find(({ typed, token }) => {
+    const lower = token.toLowerCase();
+    return !(
+      BANDS.includes(token.toUpperCase()) ||
+      parseLabel(token) ||
+      Object.hasOwn(KINDS, lower) ||
+      typedActor(typed) ||
+      (asOf && /^asof=/i.test(token)) ||
+      APPROVE_FILLER.has(lower)
+    );
+  });
+  const group = bands.length || labels.length || kinds.length || asOf;
+  const why = unplaced
+    ? `I do not know what "${unplaced.typed.slice(0, 40)}" means in an approval`
+    : actors.length && group
+      ? 'That names accounts and a group together'
+      : labels.length > 1
+        ? 'That names more than one tone label'
+        : labels.length && kinds.length
+          ? 'A tone label does not combine with likers, reposters, repliers or quoters'
+          : asOf && !labels.length
+            ? '"asof=" goes only with a tone label'
+            : null;
+  if (!why) return null;
+  return (
+    `${why}, so I have not added anyone. Send one kind at a time: ` +
+    `"approve ${code} @handle @handle", "approve ${code} UNKNOWN" or "approve ${code} hostile".`
+  );
+}
+
 /**
  * The verbs that change something dame owns.
  *
@@ -505,9 +653,11 @@ export function isWrite(cmd) {
  * they have to come back from.
  */
 export function readOnlyReply(cmd) {
-  const verb = String(cmd?.raw ?? '')
-    .trim()
-    .split(/\s+/)[0];
+  // "list add", not "list": the verb as typed, two words when it is two.
+  const verb =
+    String(cmd?.raw ?? '')
+      .trim()
+      .match(/^(?:list\s+\S+|\S+)/)?.[0] ?? '';
   return (
     `"${verb}" changes the list, and this account is read-only here. ` +
     'Everything that reads still works: paste a handle or a post, or send ' +
@@ -631,12 +781,19 @@ export function safePhrase(phrase) {
  */
 export function pulseFromArgs(args = {}) {
   const raw = String(args.source ?? '').trim();
-  const slice = /^(at:\/\/|https?:\/\/)\S+$/i.test(raw) ? raw : 'circle';
+  // Held to URL characters with no quotes or brackets, since it is rendered
+  // back into a command string and from there into a prompt.
+  const slice = /^(at:\/\/|https?:\/\/)[^\s"'`<>]+$/i.test(raw)
+    ? raw
+    : 'circle';
   const hours = Number(args.hours);
   return {
     action: 'pulse',
     slice,
-    hours: Number.isFinite(hours) && hours > 0 ? Math.round(hours) : 24,
+    hours:
+      Number.isFinite(hours) && hours > 0
+        ? Math.min(MAX_WINDOW_HOURS, Math.max(1, Math.round(hours)))
+        : 24,
     group: null,
     more: false,
     focus: safePhrase(args.focus),
@@ -682,20 +839,24 @@ export function citationsIn(text, sample = []) {
   );
   const cited = [];
   const seen = new Set();
-  const out = String(text ?? '').replace(/\[(\d{1,3})\]/g, (whole, digits) => {
-    const n = Number(digits);
-    const url = byN.get(n);
-    if (!url) return '';
-    if (!seen.has(n)) {
-      seen.add(n);
-      cited.push({ n, url });
-    }
-    return whole;
-  });
-  // Stripping a marker can leave a double space or a space before a full stop.
-  const tidied = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.;:])/g, '$1');
+  // A dropped marker takes the space before it, so "said so [12]." reads
+  // "said so." The spacing of the rest of the answer is left as written: a
+  // pass over the whole text closed up indented lines and spaced tables.
+  const out = String(text ?? '').replace(
+    /[ \t]*\[(\d{1,3})\]/g,
+    (whole, digits) => {
+      const n = Number(digits);
+      const url = byN.get(n);
+      if (!url) return '';
+      if (!seen.has(n)) {
+        seen.add(n);
+        cited.push({ n, url });
+      }
+      return whole;
+    },
+  );
   cited.sort((a, b) => a.n - b.n);
-  return { text: tidied, cited };
+  return { text: out, cited };
 }
 
 /** The cited posts as the numbered link list that follows an answer. */
@@ -723,7 +884,7 @@ export function followUpsFor(cmd, { terms = [], posts = [], max = null } = {}) {
   // you want to read it, and until now the only way in was to go and find it.
   for (const post of posts.slice(0, 3)) {
     const url = String(post?.url ?? '');
-    if (!/^https:\/\/bsky\.app\/profile\/[^/]+\/post\/[^/?#]+$/.test(url)) {
+    if (!/^https:\/\/bsky\.app\/profile\/[^/\s]+\/post\/[^/?#\s]+$/.test(url)) {
       continue;
     }
     const command = `thread ${url}`;
@@ -748,7 +909,12 @@ export function followUpsFor(cmd, { terms = [], posts = [], max = null } = {}) {
   }
   if (base.group) out.push({ ...base, group: null, more: false });
 
-  const wider = base.hours < 72 ? 72 : base.hours < 168 ? 168 : null;
+  const wider =
+    base.hours < 72
+      ? 72
+      : base.hours < MAX_WINDOW_HOURS
+        ? MAX_WINDOW_HOURS
+        : null;
   if (wider) out.push({ ...base, hours: wider, more: false });
 
   if (base.focus) {
@@ -786,11 +952,27 @@ export function labelFor(cmd) {
     case 'plan':
       return `Scan the ${cmd.kind} of that post`;
     case 'review':
-      return `Show the accounts in ${cmd.code} that need a look`;
-    case 'approve':
-      return cmd.actors?.length
-        ? `Approve ${cmd.actors.map((a) => `@${a}`).join(', ')} in ${cmd.code}`
-        : `Approve ${cmd.bands.join(', ')} in ${cmd.code}`;
+      return cmd.labels?.length
+        ? `Show the ${cmd.labels[0]} ones in ${cmd.code}, with their words`
+        : `Show the accounts in ${cmd.code} that need a look`;
+    case 'approve': {
+      if (cmd.actors?.length) {
+        const names = cmd.actors.map((a) => `@${a}`).join(', ');
+        return `Approve ${names} in ${cmd.code}`;
+      }
+      // The same precedence as the approval itself: named accounts, then a
+      // triage label (with the bands it is narrowed to), then bands and
+      // engagement kinds. "Approve  in 1c2d3e4f" was the label of
+      // "approve 1c2d3e4f likers".
+      const what = cmd.labels?.length
+        ? cmd.bands?.length
+          ? `the ${cmd.bands.join(', ')} ones read as ${cmd.labels[0]}`
+          : `the ${cmd.labels[0]} ones`
+        : [cmd.bands?.join(', '), cmd.kinds?.join(', ')]
+            .filter(Boolean)
+            .join(' ');
+      return what ? `Approve ${what} in ${cmd.code}` : cmd.raw;
+    }
     case 'cancel':
       return `Cancel ${cmd.code}`;
     case 'read':
@@ -840,8 +1022,8 @@ export function labelFor(cmd) {
  * does guarantee is that the label names the account, and that pressing 1 runs
  * exactly the command shown, not something else the model wrote.
  *
- * `block @x` and `list add @x` are the same operation here, so they collapse to
- * one option rather than being offered twice as though they differed.
+ * Deduped on the label, so `block @x` and `list add @x`, which are the same
+ * operation, are one option rather than two that look identical.
  */
 export function offersFrom(text, { max = 4 } = {}) {
   const spans = [...String(text || '').matchAll(/`([^`\n]{2,120})`/g)].map(
@@ -852,10 +1034,12 @@ export function offersFrom(text, { max = 4 } = {}) {
   for (const span of spans) {
     const cmd = parseCommand(span);
     if (!cmd || cmd.needsTarget) continue;
-    const key = `${cmd.action}:${cmd.actor ?? cmd.target ?? cmd.code ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ label: labelFor(cmd), command: span });
+    // On the label, so two commands that differ keep two options ("approve
+    // <code> UNKNOWN" and "approve <code> hostile" share a verb and a code).
+    const label = labelFor(cmd);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push({ label, command: span });
     if (out.length >= max) break;
   }
   return out;
@@ -951,17 +1135,15 @@ export function parseLookup(text, { links = [], mentions = [] } = {}) {
   const raw = String(text ?? '').trim();
   if (!raw) return null;
 
-  // A pasted link renders truncated, so the token is neither an actor nor a
-  // word. Recognising the wreckage lets the facets supply what it was, instead
-  // of refusing a lookup over the client's display choice.
-  const TRUNCATED = /(\.\.\.|…)|bsky\.app|\/profile\//;
-
   const tokens = raw.split(/\s+/).filter(Boolean);
   const actors = [];
   const rest = [];
   for (const token of tokens) {
-    const actor = parseActor(token.replace(/[),.?!:]+$/, ''));
+    const actor = typedActor(token);
     if (actor) actors.push(actor);
+    // A pasted link renders truncated, so the token is neither an actor nor
+    // a word. Skipping it lets the facets supply what it was, instead of
+    // refusing a lookup over the client's display choice.
     else if (TRUNCATED.test(token)) continue;
     else rest.push(token.toLowerCase().replace(/[^a-z]/g, ''));
   }
@@ -993,13 +1175,7 @@ export function parseLookup(text, { links = [], mentions = [] } = {}) {
  */
 export function parsePostScan(text, { embedUri = null, links = [] } = {}) {
   const raw = String(text ?? '').trim();
-  const TRUNCATED = /(\.\.\.|…)|bsky\.app|\/profile\//;
-
-  const target =
-    extractTargets(raw)[0] ||
-    links.find((l) => extractTargets(l).length) ||
-    embedUri ||
-    null;
+  const target = postTargetIn(raw, { embedUri, links });
   if (!target) return null;
 
   const leftovers = raw
@@ -1010,6 +1186,24 @@ export function parsePostScan(text, { embedUri = null, links = [] } = {}) {
     .filter((w) => w && !FILLER.has(w) && !SCAN_FILLER.has(w));
 
   return leftovers.length ? null : target;
+}
+
+/** An at:// URI of a post. A link of the /post/ form is always a post. */
+const AT_POST = /^at:\/\/[^/]+\/app\.bsky\.feed\.post\//;
+const isPostTarget = (t) => !/^at:\/\//.test(t) || AT_POST.test(t);
+
+/**
+ * The post a scan or a watch acts on: the first post in the text, a link, or
+ * the shared post. A list, a starter pack or a feed is skipped, since reading
+ * one as a post would take its members or subscribers for people who engaged
+ * with it.
+ */
+function postTargetIn(raw, { embedUri = null, links = [] } = {}) {
+  return (
+    extractTargets(raw).find(isPostTarget) ||
+    links.find((l) => extractTargets(l).some(isPostTarget)) ||
+    (embedUri && isPostTarget(embedUri) ? embedUri : null)
+  );
 }
 
 /** Words that can sit beside a pasted post without making it a question. */
@@ -1046,8 +1240,6 @@ const QUICK_VERBS = new Map([
   ['unblock', 'list_remove'],
 ]);
 
-const TRUNCATED_LINK = /(\.\.\.|…)|bsky\.app|\/profile\//;
-
 /**
  * "block" with one target and nothing else to it: the quick lane.
  *
@@ -1078,12 +1270,12 @@ export function parseQuick(
       action = QUICK_VERBS.get(word);
       continue;
     }
-    const actor = parseActor(token.replace(/[),.?!:;]+$/, ''));
+    const actor = typedActor(token);
     if (actor) {
       typed.push(actor);
       continue;
     }
-    if (TRUNCATED_LINK.test(token)) continue;
+    if (TRUNCATED.test(token)) continue;
     if (word && !QUICK_FILLER.has(word)) return null;
   }
   if (!action) return null;
@@ -1108,12 +1300,29 @@ export function parseQuick(
  */
 const YES =
   /^(y|ya|yes|yep|yeah|yup|ok|okay|k|sure|confirm|confirmed|do it|go|go ahead|go for it|go on|please|please do|yes please|yes do it|do both|both|all of them|add them|block them|continue|keep going|carry on|the rest|do the rest|add the rest|👍|✅|👌)[\s.!]*$/iu;
-/** "no", "leave it", 👎. */
+/** "no", "leave it", 👎. Phones type "don’t" with a curly apostrophe. */
 const NO =
-  /^(n|no|nope|nah|cancel|stop|don'?t|do not|never ?mind|nvm|leave it|skip|skip it|no thanks|👎|❌)[\s.!]*$/iu;
+  /^(n|no|nope|nah|cancel|stop|don['’]?t|do not|never ?mind|nvm|leave it|skip|skip it|no thanks|👎|❌)[\s.!]*$/iu;
 
-export const isYes = (text) => YES.test(String(text ?? '').trim());
-export const isNo = (text) => NO.test(String(text ?? '').trim());
+/**
+ * Text or a reaction without skin tones or the emoji presentation selector,
+ * so 👍🏽 and 👍️ read as 👍. A keyboard set to a skin tone sends one with
+ * every thumb.
+ */
+export const bareEmoji = (text) =>
+  String(text ?? '').replace(/[\u{1F3FB}-\u{1F3FF}]|\u{FE0F}/gu, '');
+
+export const isYes = (text) => YES.test(bareEmoji(text).trim());
+
+/**
+ * A yes that says nothing but yes: no verb, no target, no "both", no
+ * "continue". With no question open it is answered in code, since a model
+ * would take the bot's last message as what was agreed to.
+ */
+const BARE_YES =
+  /^(y|ya|yes|yep|yeah|yup|ok|okay|k|sure|confirm|confirmed|go ahead|yes please|👍|✅|👌)[\s.!]*$/iu;
+export const isBareYes = (text) => BARE_YES.test(bareEmoji(text).trim());
+export const isNo = (text) => NO.test(bareEmoji(text).trim());
 
 /**
  * The words a post card answers to, as typed: "likers", "author and likers",
@@ -1163,15 +1372,25 @@ export function parseCardWords(text, keys) {
 export function parseMemoryCommand(text) {
   const raw = String(text ?? '').trim();
   if (
-    /^(what do you remember|what have i (told|asked) you to remember|what'?s in your memory|memory|memories|notes)[\s?!.]*$/i.test(
+    /^(what do you remember|what have i (told|asked) you to remember|what['’]?s in your memory|memory|memories|notes)[\s?!.]*$/i.test(
       raw,
     )
   ) {
     return { action: 'recall' };
   }
   const remember = raw.match(/^remember\b[\s:,-]*(?:that\s+)?([\s\S]+)$/i);
-  // "remember when we blocked them?" is a question for the agent, not a note.
-  if (remember && remember[1].trim().length >= 3 && !/\?\s*$/.test(raw)) {
+  // "remember when we blocked them?" and "remember the post I sent? add the
+  // quoters" are for the agent, not notes, and so is "remember this", which
+  // points at a post or a person rather than saying anything. "remember:"
+  // with a colon is a note whatever it holds.
+  const colon = /^remember\s*:/i.test(raw);
+  const asked = /\?/.test(raw) && !colon;
+  if (
+    remember &&
+    remember[1].trim().length >= 3 &&
+    !asked &&
+    (colon || !onlyPointers(remember[1], REMEMBER_POINTER))
+  ) {
     return { action: 'remember', text: remember[1].trim().slice(0, 500) };
   }
   const forget = raw.match(/^forget\b[\s:,-]*(?:that\s+|about\s+)?([\s\S]*)$/i);
@@ -1180,9 +1399,63 @@ export function parseMemoryCommand(text) {
     if (/^\d{1,3}$/.test(rest)) {
       return { action: 'forget', index: Number(rest), text: null };
     }
-    if (rest.length >= 3) return { action: 'forget', index: null, text: rest };
+    // "forget that" and "forget about it" mean never mind. Read as a search,
+    // "that" matches any note with the word in it.
+    if (rest.length >= 3 && !onlyPointers(rest, FORGET_POINTER)) {
+      return { action: 'forget', index: null, text: rest };
+    }
   }
   return null;
+}
+
+/** Words that point back at the conversation rather than at a note. */
+const FORGET_POINTER = new Set([
+  'that',
+  'this',
+  'it',
+  'them',
+  'those',
+  'these',
+  'one',
+  'ones',
+  'all',
+  'of',
+  'about',
+  'the',
+  'last',
+  'everything',
+]);
+
+/** Those, and the posts and people "remember this" can point at. */
+const REMEMBER_POINTER = new Set([
+  ...FORGET_POINTER,
+  'post',
+  'posts',
+  'thread',
+  'reply',
+  'replies',
+  'account',
+  'accounts',
+  'user',
+  'users',
+  'person',
+  'people',
+  'guy',
+  'guys',
+  'him',
+  'her',
+  'he',
+  'she',
+  'they',
+]);
+
+/** Is every word in `text` one of `pointers`, once stripped to letters? */
+function onlyPointers(text, pointers) {
+  return text
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z]/g, ''))
+    .every((w) => !w || pointers.has(w));
 }
 
 /**
@@ -1201,20 +1474,23 @@ export function parseWatchCommand(text, { embedUri = null, links = [] } = {}) {
   const raw = String(text ?? '').trim();
   const lower = raw.toLowerCase();
   if (
-    /^(what are you watching|what('?s| is) being watched|watches|watching)[\s?!.]*$/.test(
+    /^(what are you watching|what(['’]?s| is) being watched|watches|watching)[\s?!.]*$/.test(
       lower,
     )
   ) {
     return { action: 'watches' };
   }
-  const target =
-    extractTargets(raw)[0] ||
-    links.find((l) => extractTargets(l).length) ||
-    embedUri ||
-    null;
+  // Stopping keeps a target of any kind. A list or a feed is never watched,
+  // so it matches no watch, where dropping it would stop the newest one.
   if (/^(stop watching|unwatch|stop watch|done watching)\b/.test(lower)) {
-    return { action: 'unwatch', target };
+    const named =
+      extractTargets(raw)[0] ||
+      links.find((l) => extractTargets(l).length) ||
+      embedUri ||
+      null;
+    return { action: 'unwatch', target: named };
   }
+  const target = postTargetIn(raw, { embedUri, links });
   // "watch this", "watch https://...", "keep an eye on it" -- but not "watch
   // out, this one is nasty", which is a warning with a post attached.
   if (
@@ -1237,9 +1513,18 @@ export function parseWatchCommand(text, { embedUri = null, links = [] } = {}) {
     hours = 12;
   }
   hours = Math.min(168, Math.max(1, hours));
-  const auto =
-    /\b(block|add)\b[^.?!]*\b(hostile|toxic|nasty|abusive|them|anyone|those)\b/.test(
+  // "don't want you to block anyone" names the verb too, so a negation up to
+  // four words before it, in the same clause, turns `auto` off. Erring this way
+  // costs a watch that only reports.
+  const negated =
+    /\b(?:don['’]?t|won['’]?t|not|never|no|without)\s+(?:[^\s.?!,;]+\s+){0,4}?(?:block|add|auto)/.test(
       lower,
-    ) || /\bauto(matically)?\b/.test(lower);
+    );
+  const auto =
+    !negated &&
+    (/\b(block|add)\b[^.?!]*\b(hostile|toxic|nasty|abusive|them|anyone|those)\b/.test(
+      lower,
+    ) ||
+      /\bauto(matically)?\b/.test(lower));
   return { action: 'watch', target, hours, auto };
 }

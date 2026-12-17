@@ -41,7 +41,9 @@ export const ACK_CLAUSE = {
     'Pulling the accounts that need a look.',
     'Fetching the ones worth reading.',
   ],
-  cancel: ['Standing down.', 'Nothing will be written.'],
+  // Not "nothing will be written": a plan that is part way through has
+  // already written some, and cancel only stops the rest.
+  cancel: ['Standing down.'],
   undo: ['Taking those back off the list.', 'Undoing that.'],
   history: ['Pulling the record.'],
   list_add: ['Checking the list.', 'Looking them up.'],
@@ -132,7 +134,11 @@ export function ackFor(
   cmd,
   { openers = DEFAULT_OPENERS, rng = Math.random } = {},
 ) {
-  const key = cmd?.action && ACK_CLAUSE[cmd.action] ? cmd.action : 'think';
+  // Own keys only, so an action named "constructor" or "toString" cannot
+  // reach the object's prototype.
+  const key = Object.hasOwn(ACK_CLAUSE, cmd?.action ?? '')
+    ? cmd.action
+    : 'think';
   return `${pick(openers, rng)} ${pick(ACK_CLAUSE[key], rng)}`.trim();
 }
 
@@ -164,5 +170,6 @@ export const NUDGE = {
 };
 
 export function nudge(kind, rng = Math.random) {
-  return pick(NUDGE[kind] || NUDGE.actor, rng);
+  const list = Object.hasOwn(NUDGE, kind ?? '') ? NUDGE[kind] : NUDGE.actor;
+  return pick(list, rng);
 }
